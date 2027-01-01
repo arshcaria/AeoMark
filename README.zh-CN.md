@@ -76,6 +76,6 @@ Rust 部分的测试：在 `src-tauri` 里运行 `cargo test`。
 
 ## 许可证
 
-[GPL-3.0](LICENSE)。Copyright (C) 2027 Jiaqi Liu。
+[MIT](LICENSE)。Copyright (C) 2027 Jiaqi Liu。
 
 仓库里包含的第三方代码见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
