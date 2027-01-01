@@ -74,6 +74,20 @@ describe('tabs', () => {
     expect(activeName()).toBe('y/a.md')
   })
 
+  it('switches with the wheel, and stops at the ends', () => {
+    const wheel = (deltaY: number) => {
+      $('#tabs').dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true }))
+      return activeName()
+    }
+    expect(wheel(100)).toBe('y/a.md')
+    expect(wheel(-100)).toBe('x/a.md')
+    expect(wheel(-100)).toBe('x/a.md')
+    // A touchpad.
+    expect(wheel(20)).toBe('x/a.md')
+    expect(wheel(20)).toBe('x/a.md')
+    expect(wheel(20)).toBe('y/a.md')
+  })
+
   it('keeps text, undo and the unsaved mark of each tab', async () => {
     type('1')
     expect(document.title).toBe('● a.md - AeoMark')

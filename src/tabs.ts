@@ -116,7 +116,24 @@ export function setupTabs(actions: TabActions) {
     const id = idAt(event.target)
     if (event.button === 1 && id !== null) actions.close(id)
   })
-  strip.addEventListener('wheel', (event) => (strip.scrollLeft += event.deltaY || event.deltaX), { passive: true })
+  // A notch of the wheel is one tab. Touchpads send many small steps instead,
+  // which are added up.
+  let turned = 0
+  let turnedAt = 0
+  strip.addEventListener('wheel', (event) => {
+    if (event.ctrlKey || event.buttons) return
+    if (!event.deltaY) {
+      strip.scrollLeft += event.deltaX
+      return
+    }
+    if (event.timeStamp - turnedAt > 300 || turned * event.deltaY < 0) turned = 0
+    turnedAt = event.timeStamp
+    turned += event.deltaY
+    if (Math.abs(turned) < 50) return
+    const next = shown[shown.findIndex((tab) => tab.id === active) + Math.sign(turned)]
+    turned = 0
+    if (next) actions.select(next.id)
+  }, { passive: true })
   strip.addEventListener('keydown', (event) => {
     const at = shown.findIndex((tab) => tab.id === active)
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key]

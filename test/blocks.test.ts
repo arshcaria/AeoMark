@@ -103,6 +103,18 @@ describe('drawn blocks', () => {
     expect(kinds('```js\na\n```\n\n```mermaid\nunfinished')).toEqual([])
   })
 
+  it('opens a diagram with its button only', () => {
+    mount('¦a\n\n```mermaid\npie\n```\n\nb')
+    const press = (el: Element) => {
+      for (const type of ['mousedown', 'mouseup', 'click']) el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }))
+    }
+    press(view!.dom.querySelector('.cm-md-drawing')!)
+    expect(open()).toBe(0)
+    expect(view!.state.selection.main.head).toBe(0)
+    press(view!.dom.querySelector('.cm-md-block-tools button')!)
+    expect(open()).toBe(1)
+  })
+
   it('deletes towards a block by opening it', () => {
     mount('$$\nx\n$$\n¦b')
     view!.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', keyCode: 8, bubbles: true, cancelable: true }))

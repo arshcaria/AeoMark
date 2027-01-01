@@ -118,7 +118,7 @@ class BlockWidget extends WidgetType {
     problem.className = 'cm-md-problem'
     problem.hidden = true
     if (!this.editing) {
-      drawing.title = t('block.editHint')
+      if (this.kind === 'math') drawing.title = t('block.editHint')
       const tools = wrapper.appendChild(document.createElement('div'))
       tools.className = 'cm-md-block-tools'
       const button = (label: string, run: () => void) => {
@@ -143,7 +143,9 @@ class BlockWidget extends WidgetType {
     wrapper.addEventListener('mousedown', (event) => {
       if (event.button !== 0) return
       event.preventDefault()
-      if (!wrapper.widget.editing) edit(view, wrapper)
+      // Diagrams are only edited with their button, so that they can be looked at.
+      const { kind, editing } = wrapper.widget
+      if (kind === 'math' && !editing) edit(view, wrapper)
     })
     wrapper.widget = this
     this.draw(wrapper, view)

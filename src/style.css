@@ -837,6 +837,10 @@ msup > mo.tml-prime {
   margin: 0 -12px;
   padding: 10px 12px;
   border-radius: 8px;
+  cursor: default;
+}
+
+.cm-md-block-math:not(.cm-md-block-editing) {
   cursor: pointer;
 }
 
