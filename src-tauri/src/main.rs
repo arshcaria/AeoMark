@@ -1,0 +1,114 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod document;
+
+use document::{Document, SaveError};
+use std::path::{Path, PathBuf};
+use tauri::{webview::PageLoadEvent, AppHandle, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
+
+const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
+
+#[tauri::command(async)]
+fn read_document(path: PathBuf) -> Result<Document, String> {
+    document::read(&path)
+}
+
+#[tauri::command(async)]
+fn write_document(
+    path: PathBuf,
+    text: String,
+    encoding: String,
+    expected: Option<String>,
+) -> Result<String, SaveError> {
+    document::write(&path, &text, &encoding, expected.as_deref())
+}
+
+/// Hash of the file as it is on disk now, or `None` if it cannot be read.
+#[tauri::command(async)]
+fn disk_fingerprint(path: PathBuf) -> Option<String> {
+    document::fingerprint_of(&path)
+}
+
+/// The file passed on the command line (double-click / "Open with").
+#[tauri::command]
+fn startup_file() -> Option<PathBuf> {
+    std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+        .map(|p| std::path::absolute(&p).unwrap_or(p))
+}
+
+#[tauri::command(async)]
+fn pick_open(window: WebviewWindow) -> Option<PathBuf> {
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("Markdown", MARKDOWN_EXTENSIONS)
+        .add_filter("所有文件", &["*"])
+        .blocking_pick_file()
+        .and_then(|f| f.into_path().ok())
+}
+
+#[tauri::command(async)]
+fn pick_save(window: WebviewWindow, suggested: String) -> Option<PathBuf> {
+    let suggested = Path::new(&suggested);
+    let mut dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("Markdown", MARKDOWN_EXTENSIONS)
+        .add_filter("所有文件", &["*"]);
+    if let Some(name) = suggested.file_name() {
+        dialog = dialog.set_file_name(name.to_string_lossy());
+    }
+    if let Some(dir) = suggested.parent().filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.blocking_save_file().and_then(|f| f.into_path().ok())
+}
+
+/// Opens a link from the document in the default browser or mail client.
+/// Documents are untrusted, so anything that could launch a program is refused.
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    let lower = url.to_ascii_lowercase();
+    if !["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s)) {
+        return Err(format!("不支持打开这种链接：{url}"));
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
+        // The window starts hidden so that it never flashes white in dark mode.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                let window = webview.window();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            read_document,
+            write_document,
+            disk_fingerprint,
+            startup_file,
+            pick_open,
+            pick_save,
+            open_external
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start AeoMark");
+}

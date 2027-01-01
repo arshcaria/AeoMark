@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AeoMark</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="editor"></main>
+    <footer id="status">
+      <button id="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">菜单</button>
+      <span id="message" role="status"></span>
+      <span id="count"></span>
+      <span id="format"></span>
+      <button id="mode" type="button" title="切换源码模式（Ctrl+/）"></button>
+    </footer>
+    <div id="menu" role="menu" aria-labelledby="menu-button" hidden></div>
+    <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-text">
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-text"></p>
+      <div id="dialog-buttons"></div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
