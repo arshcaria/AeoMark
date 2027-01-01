@@ -20,7 +20,8 @@ AeoMark currently supports Windows only, and is developed and used on Windows 11
 - Ctrl+click opens a link, and Ctrl+/ switches source mode. Other shortcuts are listed in the menus at the top left and bottom left.
 - The menu at the top left (or a single press of Alt) has the file commands, recent files and settings (Ctrl+,). The interface is available in Simplified Chinese and US English.
 - Each document remembers its own width. Drag the lines beside the text (double-click for the default), or click "chars per line" in the status bar. The width is counted in characters per line, so it stays the same when you change the font size. It is stored in AeoMark, not in the file, so a renamed or moved file goes back to the default width.
-- On startup, AeoMark restores the last documents, the current tab and the reading position. It also does so when you start it by double-clicking a file, and then shows that file. New documents that were never saved are not restored.
+- On startup, AeoMark restores the last documents, the current tab and the reading position. It also does so when you start it by double-clicking a file, and then shows that file.
+- You can quit without saving. Unsaved changes, including new documents that were never saved, come back the next time. AeoMark keeps them in its own data folder (`%LOCALAPPDATA%\dev.aeomark.editor\backup`) about a second after you type, so they also survive a crash; your files only change when you save. Undo history is not kept. To be asked before quitting instead, turn this off in the settings. Closing a single tab always asks.
 
 ## Development
 
@@ -60,13 +61,14 @@ For the Rust tests, run `cargo test` in `src-tauri`.
 | `src/tabs.ts`, `src/outline.ts`, `src/zoom.ts` | Tab bar, outline, enlarged diagrams |
 | `src-tauri/src/main.rs` | Window, single instance |
 | `src-tauri/src/maximize_button.rs` | Lets the custom maximize button show the Windows 11 snap layouts |
+| `src-tauri/src/backup.rs` | Stores unsaved changes until they are saved |
 | `src-tauri/src/document.rs` | Reading and writing files, encodings, safe saving |
 
 ## Notes
 
 - `@codemirror/view` is pinned to 6.43.15. Versions 6.44.0 to 6.44.5 lose the line break after a table, which `test/domInput.test.ts` detects. Run `npm test` and `npm run test:input` before upgrading.
 - When automated tests run the packaged app, set the environment variable `AEOMARK_SEPARATE=1`. Otherwise files are sent to the window the user already has open.
-- `scripts/install.ps1` installs a new build and restores the tabs. It relies on the `●` at the start of the window title to tell whether there is unsaved content.
+- `scripts/install.ps1` installs a new build and restores the tabs. For versions before 0.4.0, which do not keep unsaved changes, it relies on the `●` at the start of the window title and stops if there are any.
 - `scripts/release.ps1` builds the installer for publishing: it updates `src-tauri/THIRD_PARTY_LICENSES.txt` and keeps local folder names out of the program.
 - Errors returned by Rust are codes such as `@not-found`; the text for them is in `src/locales/`.
 - Blocks on the same line as a list or quote symbol: `> $$` is displayed normally, while `- $$` only shows the source. Put the formula on a line of its own instead.

@@ -1,6 +1,6 @@
 import { redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
-import type { EditorState, StateCommand, StateEffect, Text } from '@codemirror/state'
+import { type EditorState, type StateCommand, type StateEffect, Text } from '@codemirror/state'
 import { EditorView, runScopeHandlers, type ViewUpdate } from '@codemirror/view'
 import { createState, setContext, setLivePreview, updatePreferences } from './editor'
 import {
@@ -56,6 +56,8 @@ interface Tab {
   width: number | undefined
   /** Saving automatically failed. Left to the user from then on. */
   stuck: boolean
+  /** Names the copy of its unsaved changes, see `backUp`. */
+  backup: string
   /** Which `preferences` its state was made with. */
   preferences: number
 }
@@ -109,7 +111,7 @@ function setText(tab: Tab, text: string, file: OpenFile) {
 }
 
 function createTab(text: string, file: OpenFile, isSettings = false): Tab {
-  const tab = { id: ++serial, settings: isSettings, width: file.path ? storedWidth(file.path) : undefined } as Tab
+  const tab = { id: ++serial, settings: isSettings, backup: crypto.randomUUID(), width: file.path ? storedWidth(file.path) : undefined } as Tab
   setText(tab, text, file)
   return tab
 }
@@ -168,8 +170,12 @@ const isBlank = (tab: Tab) => !tab.settings && !tab.file.path && !tab.dirty && s
 function addTab(text: string, file: OpenFile, place: Place | null = null) {
   const tab = createTab(text, file)
   tab.place = place
+  insertTab(tab)
+}
+
+function insertTab(tab: Tab) {
   const at = tabs.indexOf(active)
-  if (file.path && isBlank(active)) tabs[at] = tab
+  if ((tab.file.path || tab.dirty) && isBlank(active)) tabs[at] = tab
   else tabs.splice(at + 1, 0, tab)
   keep()
   display(tab)
@@ -239,13 +245,17 @@ const drawStrip = setupTabs({
 
 const SESSION = 'session'
 interface Entry extends Place {
-  path: string
+  /** Null for a document that was never saved. */
+  path: string | null
+  /** Where its unsaved changes are, if it has any. */
+  backup?: string
 }
 /** Until 0.2 only the paths were stored. */
 interface Session {
   tabs?: Entry[]
   paths?: string[]
   active: string | null
+  activeBackup?: string
 }
 const lastSession = readStore<Session>(SESSION, { tabs: [], active: null })
 /** Documents of the last session that are still being read. */
@@ -254,17 +264,20 @@ let pending: Entry[] = []
 function drawTabs() {
   drawStrip(tabs.map((tab) => ({ id: tab.id, name: nameOf(tab), path: tab.file.path, dirty: tab.dirty })), active.id)
   saveSession()
+  backUpSoon()
 }
 
 /** While typing, `measure` stays off: looking up the place would force a layout. */
 function saveSession(measure = false) {
   if (measure && !active.settings) active.place = placeNow()
-  const entries = tabs.flatMap((tab) => {
+  const backupOf = (tab: Tab) => (tab.dirty ? tab.backup : undefined)
+  const entries = tabs.flatMap((tab): Entry[] => {
     const { path } = tab.file
-    return path ? { path, ...(tab.place ?? { head: 0, top: 0 }) } : []
+    const { head, top } = tab.place ?? { head: 0, top: 0 }
+    return path || tab.dirty ? [{ path, head, top, backup: backupOf(tab) }] : []
   })
   const shown = active.settings ? beforeSettings : active
-  const session: Session = { tabs: [...entries, ...pending], active: shown?.file.path ?? null }
+  const session: Session = { tabs: [...entries, ...pending], active: shown?.file.path ?? null, activeBackup: shown ? backupOf(shown) : undefined }
   localStorage.setItem(SESSION, JSON.stringify(session))
 }
 
@@ -274,6 +287,88 @@ view.scrollDOM.addEventListener('scroll', () => {
   sessionTimer = window.setTimeout(() => saveSession(true), 500)
 })
 
+// --- Unsaved changes -------------------------------------------------------
+
+/** What is stored of a document with unsaved changes. */
+interface Backup extends OpenFile {
+  text: string
+}
+/** The backups on disk, and what they were made from. */
+const backups = new Map<string, { doc: Text; file: OpenFile }>()
+
+const backupDue = () =>
+  tabs.filter((tab) => {
+    if (!tab.dirty) return false
+    const stored = backups.get(tab.backup)
+    return !stored || stored.file !== tab.file || !stored.doc.eq(stateOf(tab).doc)
+  })
+
+let backupTimer = 0
+/** Not put off by more typing, so that little is lost when the program is killed. */
+function backUpSoon() {
+  if (backupTimer || !platform.isDesktop) return
+  const delay = view.state.doc.length > 1_000_000 ? 5000 : 1000
+  backupTimer = window.setTimeout(() => {
+    backupTimer = 0
+    // Tried again after the next change, and when quitting.
+    backUp().then(
+      // Typed while it was being written.
+      () => backupDue().length && backUpSoon(),
+      (error) => console.error(error),
+    )
+  }, delay)
+}
+
+let backingUp: Promise<void> | null = null
+/** The user chose what to do with every change, so nothing is stored any more. */
+let decided = false
+/** Makes the backups match the tabs: one for each document with unsaved changes. */
+const backUp = () => (backingUp ??= updateBackups().finally(() => (backingUp = null)))
+async function updateBackups() {
+  if (decided) return
+  for (const tab of backupDue()) {
+    // Closed or saved while another one was written.
+    if (!tab.dirty || !tabs.includes(tab)) continue
+    const state = stateOf(tab)
+    const { file } = tab
+    const content: Backup = { ...file, text: serialize(state) }
+    await platform.writeBackup(tab.backup, JSON.stringify(content))
+    backups.set(tab.backup, { doc: state.doc, file })
+  }
+  for (const id of [...backups.keys()]) {
+    if (tabs.some((tab) => tab.dirty && tab.backup === id)) continue
+    await platform.removeBackup(id)
+    backups.delete(id)
+  }
+}
+
+/** Whether all unsaved changes are safe on disk, also those typed while waiting. */
+async function allBackedUp(): Promise<boolean> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      await backUp()
+    } catch {
+      return false
+    }
+    if (!backupDue().length) return true
+  }
+  return false
+}
+
+async function quit() {
+  if (settings.keepUnsaved) {
+    if (settings.autosave) await saveDue()
+    if (!(await allBackedUp())) for (const tab of backupDue()) if (!(await mayClose(tab))) return
+  } else {
+    for (const tab of [...tabs]) if (!(await mayClose(tab))) return
+    await backingUp?.catch(() => {})
+    decided = true
+    for (const id of backups.keys()) await platform.removeBackup(id).catch(() => {})
+  }
+  saveSession(true)
+  await platform.closeWindow()
+}
+
 let countTimer = 0
 function documentChanged(update: ViewUpdate) {
   outline.changed(update)
@@ -281,6 +376,7 @@ function documentChanged(update: ViewUpdate) {
   clearTimeout(countTimer)
   countTimer = window.setTimeout(updateCount, 300)
   autosaveSoon()
+  backUpSoon()
 }
 
 function updateDirty(tab: Tab) {
@@ -413,25 +509,27 @@ function autosaveSoon(delay = 1000) {
 function autosave() {
   if (!settings.autosave) return
   if (busy || autosaving) return autosaveSoon()
+  autosaving = saveDue().finally(() => (autosaving = null))
+}
+
+async function saveDue() {
   const due = tabs.filter((tab) => tab.dirty && tab.file.path && !tab.stuck)
   if (!due.length) return
-  autosaving = (async () => {
-    for (const tab of due) {
-      const state = stateOf(tab)
-      const { file } = tab
-      try {
-        const fingerprint = await platform.writeDocument(file.path!, serialize(state), file.encoding, file.fingerprint)
-        tab.file = { ...file, fingerprint }
-        tab.savedDoc = state.doc
-        tab.dirty = !stateOf(tab).doc.eq(state.doc)
-      } catch {
-        tab.stuck = true
-        flash(t('message.autosaveFailed'), 8000)
-      }
+  for (const tab of due) {
+    const state = stateOf(tab)
+    const { file } = tab
+    try {
+      const fingerprint = await platform.writeDocument(file.path!, serialize(state), file.encoding, file.fingerprint)
+      tab.file = { ...file, fingerprint }
+      tab.savedDoc = state.doc
+      tab.dirty = !stateOf(tab).doc.eq(state.doc)
+    } catch {
+      tab.stuck = true
+      flash(t('message.autosaveFailed'), 8000)
     }
-    updateStatus()
-    drawTabs()
-  })().finally(() => (autosaving = null))
+  }
+  updateStatus()
+  drawTabs()
 }
 
 async function openPath(path: string, place: Place | null = null) {
@@ -527,6 +625,7 @@ async function refreshFromDisk() {
       // Already decided, so saving does not ask again.
       tab.file = { ...tab.file, fingerprint: now }
       tab.stuck = false
+      backUpSoon()
       return
     }
   }
@@ -544,46 +643,112 @@ async function refreshFromDisk() {
 }
 const checkDisk = exclusive(refreshFromDisk)
 
+/** Backups that can be read. Broken ones are left alone. */
+async function storedBackups(): Promise<Map<string, Backup>> {
+  const found = new Map<string, Backup>()
+  for (const [id, content] of await platform.readBackups().catch(() => [])) {
+    try {
+      const { path, encoding, fingerprint, text } = JSON.parse(content) as Backup
+      if (typeof text === 'string' && typeof encoding === 'string') found.set(id, { path: path ?? null, encoding, fingerprint: fingerprint ?? null, text })
+    } catch {
+      // Not written by this version.
+    }
+  }
+  return found
+}
+
+/** The documents to bring back. None of the backups may be missing, whatever the session says. */
+function entriesToRestore(stored: Map<string, Backup>, all: boolean): Entry[] {
+  const session: Entry[] = lastSession.tabs ?? lastSession.paths?.map((path) => ({ path, head: 0, top: 0 })) ?? []
+  const left = new Set(stored.keys())
+  const entries = session.map(({ path, head, top, backup }): Entry => ({ path, head, top, backup: backup && left.delete(backup) ? backup : undefined }))
+  for (const id of left) {
+    const { path } = stored.get(id)!
+    const entry = path && entries.find((entry) => !entry.backup && samePath(entry.path, path))
+    if (entry) entry.backup = id
+    else entries.push({ path, head: 0, top: 0, backup: id })
+  }
+  return entries.filter((entry) => entry.backup || (all && entry.path))
+}
+
+/** A document as it was left, `opened` being what is on disk now. */
+function tabFor(entry: Entry, backup: Backup | undefined, opened: platform.OpenedFile | null): Tab | null {
+  let tab: Tab
+  if (backup) {
+    const { text, ...file } = backup
+    tab = createTab(text, file)
+    tab.backup = entry.backup!
+    tab.savedDoc = opened ? Text.of(opened.text.split(/\r\n?|\n/)) : Text.empty
+    tab.dirty = !opened || !tab.state.doc.eq(tab.savedDoc)
+    // Saved after all. Otherwise the old fingerprint tells whether the file was changed since.
+    if (!tab.dirty) tab.file = { path: file.path, encoding: opened!.encoding, fingerprint: opened!.fingerprint }
+    backups.set(tab.backup, { doc: tab.state.doc, file: tab.file })
+  } else if (opened) {
+    const { text, ...file } = opened
+    tab = createTab(text, file)
+  } else return null
+  tab.place = entry
+  return tab
+}
+
 /** Brings back the documents of the last session. Files from outside are shown on top of them. */
 async function restore(files: string[], reopen: boolean) {
-  const entries = settings.restore || reopen ? (lastSession.tabs ?? lastSession.paths?.map((path) => ({ path, head: 0, top: 0 })) ?? []) : []
+  const stored = await storedBackups()
+  const entries = entriesToRestore(stored, settings.restore || reopen)
   pending = [...entries]
-  const reads = entries.map((entry) => platform.readDocument(entry.path).catch(() => null))
-  const entryOf = (path: string | null) => entries.findIndex((entry) => samePath(path, entry.path))
+  const reads = entries.map(({ path }) => (path ? platform.readDocument(path).catch(() => null) : Promise.resolve(null)))
+  const made = new Map<Entry, Tab | null>()
+  const make = async (entry: Entry) => {
+    const opened = await reads[entries.indexOf(entry)]!
+    const tab = tabFor(entry, stored.get(entry.backup ?? ''), opened)
+    made.set(entry, tab)
+    pending = pending.filter((other) => other !== entry)
+    return tab
+  }
+  const entryOf = (path: string | null) => (path ? entries.find((entry) => samePath(entry.path, path)) : undefined)
   if (files.length) {
     await exclusive(async () => {
-      for (const path of files) await openPath(path, entries[entryOf(path)])
+      for (const path of files) {
+        const entry = entryOf(path)
+        const tab = entry && !made.has(entry) ? await make(entry) : null
+        if (tab) {
+          insertTab(tab)
+          addRecent(path)
+        } else await openPath(path)
+      }
     })()
   } else {
     // The one that was shown comes first, the others follow without being waited for.
-    const opened = await reads[entryOf(lastSession.active)]
-    if (opened) {
-      const { text, ...file } = opened
-      addTab(text, file, entries[entryOf(file.path)])
-    }
+    const shown = entries.find((entry) => entry.backup && entry.backup === lastSession.activeBackup) ?? entryOf(lastSession.active)
+    const tab = shown && (await make(shown))
+    if (tab) insertTab(tab)
   }
   let previous: Tab | undefined
   let missing = 0
-  for (const [i, entry] of entries.entries()) {
-    const opened = await reads[i]
-    pending.shift()
-    let tab = tabs.find((tab) => samePath(tab.file.path, entry.path))
-    if (!tab && opened) {
-      const { text, ...file } = opened
-      tab = createTab(text, file)
-      tab.place = entry
-      tabs.splice(previous ? tabs.indexOf(previous) + 1 : 0, 0, tab)
+  for (const entry of entries) {
+    let tab = made.get(entry)
+    if (tab === undefined) {
+      await reads[entries.indexOf(entry)]
+      const open = !entry.backup && tabs.find((tab) => samePath(tab.file.path, entry.path!))
+      if (open) pending = pending.filter((other) => other !== entry)
+      tab = open || (await make(entry))
+      if (tab && !open) tabs.splice(previous ? tabs.indexOf(previous) + 1 : 0, 0, tab)
     }
-    if (tab) previous = tab
-    else missing++
+    if (!tab) missing++
+    // May have been closed again by now.
+    else if (tabs.includes(tab)) previous = tab
   }
   if (previous && isBlank(active)) {
     const blank = active
     show(previous)
     tabs.splice(tabs.indexOf(blank), 1)
   }
+  updateStatus()
   drawTabs()
   if (missing) flash(t('message.missing', { count: missing }), 8000)
+  autosaveSoon()
+  // Asks if the file was changed while the unsaved changes were waiting.
+  if (active.dirty) void checkDisk()
 }
 
 // --- Commands ------------------------------------------------------------
@@ -797,11 +962,7 @@ if (platform.isDesktop) {
     button.setAttribute('aria-label', t(label))
   })
   platform.onCloseRequested(
-    exclusive(async () => {
-      for (const tab of [...tabs]) if (!(await mayClose(tab))) return
-      saveSession(true)
-      await platform.closeWindow()
-    }),
+    exclusive(quit),
   )
   platform.onFilesDropped((paths) =>
     void exclusive(async () => {
@@ -812,6 +973,7 @@ if (platform.isDesktop) {
   window.addEventListener('blur', () => {
     saveSession(true)
     autosaveSoon(0)
+    backUp().catch((error) => console.error(error))
   })
   platform.onFilesWaiting(() => void openWaiting())
   void (async () => restore(await platform.takeFiles(), await platform.reopenRequested()))()

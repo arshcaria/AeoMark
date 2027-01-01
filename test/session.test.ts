@@ -7,6 +7,10 @@ const disk = new Map<string, string>()
 let started: string[] = []
 const writes: string[] = []
 const revealed: string[] = []
+const backups = new Map<string, string>()
+let backupFails = false
+let quit: () => void
+let quits = 0
 
 vi.mock('../src/platform', () => ({
   isDesktop: true,
@@ -24,13 +28,20 @@ vi.mock('../src/platform', () => ({
     writes.push(path)
     return text
   },
+  writeBackup: async (id: string, content: string) => {
+    if (backupFails) throw 'disk full'
+    backups.set(id, content)
+  },
+  removeBackup: async (id: string) => void backups.delete(id),
+  readBackups: async () => [...backups],
+  closeWindow: async () => void quits++,
   imageUrl: (src: string) => src,
   requestClose: () => {},
   reveal: async (path: string) => void revealed.push(path),
   setTitle: (title: string) => (document.title = title),
   setTheme: () => {},
   setupWindowButtons: () => {},
-  onCloseRequested: () => {},
+  onCloseRequested: (handler: () => void) => (quit = handler),
   onFilesDropped: () => {},
   onFilesWaiting: () => {},
 }))
@@ -79,9 +90,18 @@ async function start(...files: string[]) {
 const remember = (paths: string[], active: string | null) =>
   localStorage.setItem('session', JSON.stringify({ tabs: paths.map((path) => ({ path, head: 0, top: 0 })), active }))
 
+HTMLDialogElement.prototype.close = function (value?: string) {
+  this.open = false
+  this.returnValue = value ?? ''
+  this.dispatchEvent(new Event('close'))
+}
+
 beforeEach(() => {
   localStorage.clear()
   writes.length = 0
+  backups.clear()
+  backupFails = false
+  quits = 0
   disk.clear()
   for (const name of ['a', 'b', 'c', 'd']) disk.set(`D:\\${name}.md`, `text ${name}`)
 })
@@ -142,13 +162,6 @@ describe('menu of a tab', () => {
   }
   const answer = (label: string) => click('#dialog-buttons', label)
   const all = ['a', 'b', 'c', 'd'].map((name) => `D:\\${name}.md`)
-  beforeEach(() => {
-    HTMLDialogElement.prototype.close = function (value?: string) {
-      this.open = false
-      this.returnValue = value ?? ''
-      this.dispatchEvent(new Event('close'))
-    }
-  })
 
   it('closes tabs around it', async () => {
     await start(...all)
@@ -349,5 +362,165 @@ describe('saving automatically', () => {
     window.dispatchEvent(new Event('blur'))
     await settle()
     expect(document.title).toBe('● 未命名 - AeoMark')
+  })
+})
+
+describe('unsaved changes', () => {
+  const type = (text: string) => view.dispatch({ changes: { from: 0, insert: text } })
+  const leave = async () => {
+    quit()
+    await settle()
+  }
+  const open = () => $('dialog').hasAttribute('open')
+  const dirty = () => [...document.querySelectorAll('.tab.dirty .name')].map((el) => el.textContent)
+  const text = () => view.state.doc.toString()
+
+  it('come back after quitting, without a question and without touching files', async () => {
+    await start('D:\\a.md', 'D:\\b.md')
+    type('x')
+    await press('n')
+    type('new')
+    await press('n')
+    await press('Tab', { shiftKey: true })
+    await leave()
+    expect(quits).toBe(1)
+    expect(open()).toBe(false)
+    expect(writes).toEqual([])
+    await start()
+    expect(names()).toEqual(['a.md', 'b.md', '未命名'])
+    expect(dirty()).toEqual(['b.md', '未命名'])
+    expect(activeName()).toBe('未命名')
+    expect(text()).toBe('new')
+    await press('Tab', { shiftKey: true })
+    expect(text()).toBe('xtext b')
+    expect(open()).toBe(false)
+    await press('s')
+    expect(disk.get('D:\\b.md')).toBe('xtext b')
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(backups.size).toBe(1)
+  })
+
+  it('are stored while typing, and found without the session', async () => {
+    await start('D:\\a.md', 'D:\\b.md')
+    type('x')
+    await settle(1100)
+    expect(backups.size).toBe(1)
+    type('y')
+    await settle(1100)
+    localStorage.clear()
+    await start()
+    expect(names()).toEqual(['b.md'])
+    expect(text()).toBe('yxtext b')
+    expect(dirty()).toEqual(['b.md'])
+  })
+
+  it('keep line endings, also mixed ones', async () => {
+    disk.set('D:\\a.md', 'one\r\ntwo\nthree\r\n')
+    await start('D:\\a.md')
+    type('x')
+    await leave()
+    await start()
+    await press('s')
+    expect(disk.get('D:\\a.md')).toBe('xone\r\ntwo\nthree\r\n')
+  })
+
+  it('win over the file when it is opened from outside', async () => {
+    await start('D:\\a.md', 'D:\\b.md')
+    type('x')
+    await leave()
+    await start('D:\\b.md')
+    expect(names()).toEqual(['a.md', 'b.md'])
+    expect(text()).toBe('xtext b')
+  })
+
+  it('ask when the file was changed in the meantime', async () => {
+    await start('D:\\a.md')
+    type('x')
+    await leave()
+    disk.set('D:\\a.md', 'theirs')
+    await start()
+    expect(open()).toBe(true)
+    expect(text()).toBe('xtext a')
+    await click('#dialog-buttons', '保留')
+    await press('s')
+    expect(disk.get('D:\\a.md')).toBe('xtext a')
+  })
+
+  it('come back when the file is gone, and are dropped when it has them', async () => {
+    await start('D:\\a.md', 'D:\\b.md')
+    type('x')
+    await press('Tab')
+    type('y')
+    await leave()
+    disk.delete('D:\\a.md')
+    disk.set('D:\\b.md', 'xtext b')
+    await start()
+    expect(names()).toEqual(['a.md', 'b.md'])
+    expect(dirty()).toEqual(['a.md'])
+    expect(text()).toBe('ytext a')
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(backups.size).toBe(1)
+  })
+
+  it('come back even if documents are not restored', async () => {
+    localStorage.setItem('settings', '{"restore":false}')
+    await start('D:\\a.md', 'D:\\b.md')
+    type('x')
+    await leave()
+    await start()
+    expect(names()).toEqual(['b.md'])
+    expect(text()).toBe('xtext b')
+  })
+
+  it('are asked about when they cannot be stored', async () => {
+    await start('D:\\a.md')
+    type('x')
+    backupFails = true
+    await leave()
+    expect(open()).toBe(true)
+    await click('#dialog-buttons', '取消')
+    expect(quits).toBe(0)
+    backupFails = false
+    await leave()
+    expect(quits).toBe(1)
+  })
+
+  it('are asked about if the user wants that, and then forgotten', async () => {
+    localStorage.setItem('settings', '{"keepUnsaved":false}')
+    await start('D:\\a.md')
+    type('x')
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(backups.size).toBe(1)
+    await leave()
+    expect(open()).toBe(true)
+    await click('#dialog-buttons', '不保存')
+    expect(quits).toBe(1)
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(backups.size).toBe(0)
+    await start()
+    expect(text()).toBe('text a')
+  })
+
+  it('are forgotten with a tab that was closed', async () => {
+    await start('D:\\a.md')
+    type('x')
+    await settle(1100)
+    await press('w')
+    await click('#dialog-buttons', '不保存')
+    await settle(1100)
+    expect(backups.size).toBe(0)
+  })
+
+  it('leave broken backups alone', async () => {
+    backups.set('broken', '{"te')
+    await start()
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(names()).toEqual(['未命名'])
+    expect(backups.has('broken')).toBe(true)
   })
 })

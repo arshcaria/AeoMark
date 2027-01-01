@@ -172,6 +172,8 @@ export const messages: Messages = {
   'settings.system': 'System',
   'settings.restore': 'Restore documents on startup',
   'settings.restoreHint': 'Also when you start AeoMark by opening a file.',
+  'settings.keepUnsaved': 'Keep unsaved changes when quitting',
+  'settings.keepUnsavedHint': 'Quits without asking and brings them back the next time, also for new documents. When off, you are asked before quitting.',
   'settings.appearance': 'Appearance',
   'settings.theme': 'Theme',
   'settings.light': 'Light',

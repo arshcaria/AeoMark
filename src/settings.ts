@@ -7,6 +7,8 @@ export const FULL = 0
 const defaults = {
   language: 'system',
   restore: true,
+  /** Quit without asking, and bring unsaved changes back the next time. */
+  keepUnsaved: true,
   theme: 'system' as 'system' | 'light' | 'dark',
   font: 'sans' as 'sans' | 'serif',
   size: 16,

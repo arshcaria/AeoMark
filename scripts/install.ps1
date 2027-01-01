@@ -1,5 +1,6 @@
 # Installs the version that was built last and opens it. Never discards text:
-# if AeoMark does not close by itself, nothing is installed.
+# if AeoMark does not close by itself, nothing is installed. Since 0.4.0 it keeps
+# unsaved changes when it closes, or asks, depending on its settings.
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1 [-Open file.md]
 param([string]$Open)
 $ErrorActionPreference = 'Stop'
@@ -9,8 +10,9 @@ $setup = Get-ChildItem $bundle -Filter '*-setup.exe' | Sort-Object LastWriteTime
 if (-not $setup) { throw 'No installer found. Run "npm run tauri build" first.' }
 
 $running = @(Get-Process aeomark -ErrorAction Ignore | Where-Object { $_.Path -eq $installed })
+$keeps = (Test-Path $installed) -and [version](Get-Item $installed).VersionInfo.FileVersion -ge [version]'0.4.0'
 foreach ($p in $running) {
-  if ($p.MainWindowTitle.StartsWith([string][char]0x25CF)) { throw 'AeoMark has unsaved changes. Nothing was installed.' }
+  if (-not $keeps -and $p.MainWindowTitle.StartsWith([string][char]0x25CF)) { throw 'AeoMark has unsaved changes. Nothing was installed.' }
 }
 foreach ($p in $running) {
   if (-not $Open) {

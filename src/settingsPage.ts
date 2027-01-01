@@ -31,7 +31,7 @@ export function setupSettingsPage() {
       updates.push(() => select(settings[name]))
       row(title, hint, element)
     }
-    const toggle = (name: 'restore' | 'autosave' | 'spell', title: string, hint: string) => {
+    const toggle = (name: 'restore' | 'keepUnsaved' | 'autosave' | 'spell', title: string, hint: string) => {
       const el = document.createElement('button')
       el.type = 'button'
       el.className = 'switch'
@@ -49,6 +49,7 @@ export function setupSettingsPage() {
     updates.push(() => (language.value = settings.language))
     row(t('settings.language'), '', language)
     toggle('restore', t('settings.restore'), t('settings.restoreHint'))
+    toggle('keepUnsaved', t('settings.keepUnsaved'), t('settings.keepUnsavedHint'))
 
     section('h2', t('settings.appearance'))
     choice('theme', t('settings.theme'), '', [

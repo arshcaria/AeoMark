@@ -171,6 +171,8 @@ export const messages = {
   'settings.system': '跟随系统',
   'settings.restore': '启动时恢复上次的文档',
   'settings.restoreHint': '直接打开，或双击文件打开时都会恢复。',
+  'settings.keepUnsaved': '退出时保留未保存的内容',
+  'settings.keepUnsavedHint': '退出时不询问，下次启动时恢复，包括没保存过的新文档。关掉后，退出前会询问是否保存。',
   'settings.appearance': '外观',
   'settings.theme': '主题',
   'settings.light': '浅色',

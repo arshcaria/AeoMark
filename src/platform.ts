@@ -32,6 +32,11 @@ export const openExternal = (url: string) => invoke<void>('open_external', { url
 export const writeDocument = (path: string, text: string, encoding: string, expected: string | null) =>
   invoke<string>('write_document', { path, text, encoding, expected })
 
+/** Changes that were not saved, as JSON under a name. They outlive the program. */
+export const writeBackup = (id: string, content: string) => invoke<void>('write_backup', { id, content })
+export const removeBackup = (id: string) => invoke<void>('remove_backup', { id })
+export const readBackups = () => invoke<[id: string, content: string][]>('read_backups')
+
 export function setTitle(title: string) {
   document.title = title
   if (isDesktop) void getCurrentWindow().setTitle(title)

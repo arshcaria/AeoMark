@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
 mod document;
 #[cfg(windows)]
 mod maximize_button;
@@ -157,7 +158,10 @@ fn main() {
             pick_open,
             pick_save,
             reveal,
-            open_external
+            open_external,
+            backup::write_backup,
+            backup::remove_backup,
+            backup::read_backups
         ])
         .run(tauri::generate_context!())
         .expect("failed to start AeoMark");
