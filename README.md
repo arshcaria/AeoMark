@@ -6,7 +6,7 @@ A minimal Markdown editor with live preview. The document is always the original
 
 Built with Tauri 2 (Rust, for windows and files), TypeScript and CodeMirror 6.
 
-AeoMark currently supports Windows only, and is developed and used on Windows 11. There is no ready-made installer yet, so you need to build it yourself; see [Development](#development).
+AeoMark currently supports Windows only, and is developed and used on Windows 11. Download the installer from [Releases](https://github.com/arshcaria/AeoMark/releases). It is not code-signed, so Windows may show a warning. To build it yourself, see [Development](#development).
 
 ## Usage
 
@@ -67,6 +67,7 @@ For the Rust tests, run `cargo test` in `src-tauri`.
 - `@codemirror/view` is pinned to 6.43.15. Versions 6.44.0 to 6.44.5 lose the line break after a table, which `test/domInput.test.ts` detects. Run `npm test` and `npm run test:input` before upgrading.
 - When automated tests run the packaged app, set the environment variable `AEOMARK_SEPARATE=1`. Otherwise files are sent to the window the user already has open.
 - `scripts/install.ps1` installs a new build and restores the tabs. It relies on the `●` at the start of the window title to tell whether there is unsaved content.
+- `scripts/release.ps1` builds the installer for publishing: it updates `src-tauri/THIRD_PARTY_LICENSES.txt` and keeps local folder names out of the program.
 - Errors returned by Rust are codes such as `@not-found`; the text for them is in `src/locales/`.
 - Blocks on the same line as a list or quote symbol: `> $$` is displayed normally, while `- $$` only shows the source. Put the formula on a line of its own instead.
 - Known limitation: when voice or handwriting input replaces selected text and the selection ends in the middle of hidden symbols, the result may be wrong; it can be undone. When the whole document is a single table, block formula or diagram and everything is selected, this kind of input does nothing. Typing on a keyboard works normally.

@@ -6,7 +6,7 @@
 
 技术栈：Tauri 2（Rust，负责窗口和文件）+ TypeScript + CodeMirror 6。
 
-目前只支持 Windows，在 Windows 11 上开发和使用。还没有提供现成的安装包，需要自己构建，见下面的“开发”。
+目前只支持 Windows，在 Windows 11 上开发和使用。安装包在 [Releases](https://github.com/arshcaria/AeoMark/releases) 下载。它没有代码签名，Windows 可能会弹出警告。想自己构建，见下面的“开发”。
 
 ## 使用
 
@@ -67,6 +67,7 @@ Rust 部分的测试：在 `src-tauri` 里运行 `cargo test`。
 - `@codemirror/view` 锁定在 6.43.15。6.44.0 到 6.44.5 会丢掉表格后面的换行，`test/domInput.test.ts` 能检查出来。升级前先跑 `npm test` 和 `npm run test:input`。
 - 自动测试运行打包好的程序时，要设环境变量 `AEOMARK_SEPARATE=1`，否则文件会被送到用户正开着的窗口里。
 - `scripts/install.ps1` 安装新版并恢复标签。它靠窗口标题开头的 `●` 判断有没有未保存的内容。
+- `scripts/release.ps1` 生成用来发布的安装包：更新 `src-tauri/THIRD_PARTY_LICENSES.txt`，并避免把本机文件夹名写进程序。
 - Rust 返回的错误是 `@not-found` 这样的代号，文字在 `src/locales/` 里。
 - 写在列表符号或引用符号同一行的情况：`> $$` 可以正常显示；`- $$` 只显示源码，公式另起一行就可以。
 - 已知限制：用语音或手写输入替换选中的文字时，如果选区边缘切在隐藏的符号中间，结果可能不对，可以撤销。整篇只有一张表格、一个公式块或一张图表并且全选时，这类输入没有反应，用键盘打字正常。

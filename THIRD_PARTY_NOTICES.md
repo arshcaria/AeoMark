@@ -1,6 +1,6 @@
 # Third-party notices
 
-This repository contains code from the projects below. Packages installed by npm and Cargo are not included here; each comes with its own license.
+This repository contains code from the projects below. The licenses of the npm and Cargo packages contained in the installer are in [src-tauri/THIRD_PARTY_LICENSES.txt](src-tauri/THIRD_PARTY_LICENSES.txt).
 
 ## Temml
 
