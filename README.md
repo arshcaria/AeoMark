@@ -1,66 +1,78 @@
 # AeoMark
 
-极简的即时渲染 Markdown 编辑器。文档始终是 Markdown 原文，界面只改变它的显示方式，没编辑过的内容保存后一个字节都不变。
+English | [简体中文](README.zh-CN.md)
 
-技术栈：Tauri 2（Rust，负责窗口和文件）+ TypeScript + CodeMirror 6。
+A minimal Markdown editor with live preview. The document is always the original Markdown text; the interface only changes how it is shown. Anything you did not edit is saved back byte for byte.
 
-## 使用
+Built with Tauri 2 (Rust, for windows and files), TypeScript and CodeMirror 6.
 
-- 光标碰到粗体、链接等内容时显示 Markdown 符号，离开后隐藏。
-- 标题、列表、引用的符号平时不显示。在行首按退格去掉格式，按左方向键进入并编辑符号。
-- 表格直接在单元格里编辑。Tab / Shift+Tab 换格，Enter 到下一行，在最后一行按会加新行；Shift+Enter 在格内换行，方向键可以走进走出。表格下方的小工具条用来增删行列、设置对齐。
-- 新建表格按 Ctrl+T，或者输入 `| 列一 | 列二 |` 后回车。要看表格源码，按 Ctrl+/ 切到源码模式。
-- 行内公式写在 `$…$` 里，单独成块的写在两行 `$$` 之间，语法是 LaTeX。Mermaid 图表写在 ` ```mermaid ` 代码块里。点一下公式或图表，上面显示源码，下面实时显示结果，按 Esc 离开。图表可以放大查看。
-- 每个文件一个标签：Ctrl+N 新建，Ctrl+W 关闭，Ctrl+Tab 切换，Ctrl+Shift+T 恢复刚关闭的标签（连同没保存的内容）。右键标签可以关闭其他、左侧或右侧的标签，或打开所在文件夹。在资源管理器里双击文件，会在已打开的窗口里新开标签。
-- 大纲用 Ctrl+Shift+1 或左下角的按钮开关。
-- Ctrl + 点击打开链接，Ctrl + / 切换源码模式。其他快捷键见左上角和左下角的菜单。
-- 左上角的菜单（或单独按一下 Alt）里是文件操作、最近打开的文件和设置（Ctrl+,）。界面有简体中文和美国英语。
-- 每份文档记住自己的宽度：拖动正文两侧的边线（双击恢复默认），或点状态栏里的“每行 48 字”。宽度按每行字数计算，改字号后不变；它存在 AeoMark 里，不写进文件，所以文件改名或移动后会回到默认宽度。
-- 启动时恢复上次的文档、当前标签和阅读位置。双击文件打开时也会恢复，并显示那个文件。没保存过的新文档不会恢复。
+AeoMark currently supports Windows only, and is developed and used on Windows 11. There is no ready-made installer yet, so you need to build it yourself; see [Development](#development).
 
-## 开发
+## Usage
+
+- Markdown symbols appear when the cursor touches bold text, links and so on, and hide again when it leaves.
+- The symbols of headings, lists and quotes are normally hidden. At the start of a line, press Backspace to remove the formatting, or the left arrow key to step into the symbols and edit them.
+- Tables are edited right in their cells. Tab / Shift+Tab moves between cells, and Enter goes to the next row, adding one after the last. Shift+Enter breaks the line within a cell, and the arrow keys move in and out of the table. The small toolbar below a table adds and deletes rows and columns and sets the alignment.
+- To make a table, press Ctrl+T, or type `| One | Two |` and press Enter. To see the source of a table, switch to source mode with Ctrl+/.
+- Inline formulas go in `$…$`, and block formulas between two lines of `$$`, in LaTeX syntax. Mermaid diagrams go in a ` ```mermaid ` code block. Click a formula or diagram to see its source above and the live result below; press Esc to leave. Diagrams can be enlarged.
+- Each file has a tab: Ctrl+N makes one, Ctrl+W closes it, Ctrl+Tab switches, and Ctrl+Shift+T reopens the one closed last, including unsaved content. Right-click a tab to close the others, those to the left or those to the right, or to open the containing folder. Double-clicking a file in File Explorer opens it as a new tab in the window that is already open.
+- Show or hide the outline with Ctrl+Shift+1 or the button at the bottom left.
+- Ctrl+click opens a link, and Ctrl+/ switches source mode. Other shortcuts are listed in the menus at the top left and bottom left.
+- The menu at the top left (or a single press of Alt) has the file commands, recent files and settings (Ctrl+,). The interface is available in Simplified Chinese and US English.
+- Each document remembers its own width. Drag the lines beside the text (double-click for the default), or click "chars per line" in the status bar. The width is counted in characters per line, so it stays the same when you change the font size. It is stored in AeoMark, not in the file, so a renamed or moved file goes back to the default width.
+- On startup, AeoMark restores the last documents, the current tab and the reading position. It also does so when you start it by double-clicking a file, and then shows that file. New documents that were never saved are not restored.
+
+## Development
+
+You need Node.js 22.12+ or 24, Rust 1.96+, and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Visual Studio C++ Build Tools and WebView2).
 
 ```
 npm install
-npm run tauri dev      # 运行桌面程序
-npm test               # 前端测试
-npm run test:input     # 在真实的 Edge/Chrome 里随机打字、输入法组字、删除，检查有没有丢字
-npm run tauri build    # 生成安装包
+npm run tauri dev      # run the desktop app
+npm test               # front-end tests
+npm run test:input     # random typing, IME input and deleting in a real Edge/Chrome, to check that no text is lost
+npm run tauri build    # build the installer
 ```
 
-Rust 部分的测试：在 `src-tauri` 里运行 `cargo test`。
+For the Rust tests, run `cargo test` in `src-tauri`.
 
-## 结构
+## Structure
 
-| 位置 | 内容 |
+| Location | Contents |
 | --- | --- |
-| `src/editor/structure.ts` | 分析行首符号、嵌套层级 |
-| `src/editor/livePreview.ts` | 隐藏和显示 Markdown 符号 |
-| `src/editor/tables.ts` | 表格渲染 |
-| `src/editor/tableModel.ts` | 读表格源码，计算增删行列等改动 |
-| `src/editor/tableEditing.ts` | 单元格内编辑、光标移动、表格前后的保护 |
-| `src/editor/math.ts` | 公式的语法和渲染（Temml，用系统自带的 Cambria Math 字体） |
-| `src/editor/diagram.ts` | 渲染 Mermaid 图表，用到时才加载 |
-| `src/editor/blocks.ts` | 公式块和图表的显示、源码编辑 |
-| `src/editor/headings.ts` | 找出标题 |
-| `src/editor/nativeInput.ts` | 接管浏览器处理不好的输入 |
-| `src/editor/lineEndings.ts` | 保留原文件的换行符 |
-| `src/editor/commands.ts` | 快捷键对应的操作 |
-| `src/main.ts` | 标签、打开、保存、菜单 |
-| `src/i18n.ts`、`src/locales/` | 界面文字。加一种语言：在 `locales` 里加一个文件，并在 `i18n.ts` 里登记 |
-| `src/settings.ts`、`src/settingsPage.ts` | 设置和设置页 |
-| `src/store.ts` | 最近打开的文件、每份文档的宽度 |
-| `src/width.ts`、`src/fileMenu.ts` | 调整文档宽度、文件菜单 |
-| `src/tabs.ts`、`src/outline.ts`、`src/zoom.ts` | 标签栏、大纲、图表放大 |
-| `src-tauri/src/main.rs` | 窗口、单实例 |
-| `src-tauri/src/maximize_button.rs` | 让自绘的最大化按钮也能弹出 Windows 11 的分屏菜单 |
-| `src-tauri/src/document.rs` | 读写文件、编码、安全保存 |
+| `src/editor/structure.ts` | Analyzes the symbols at the start of lines and their nesting |
+| `src/editor/livePreview.ts` | Hides and shows Markdown symbols |
+| `src/editor/tables.ts` | Renders tables |
+| `src/editor/tableModel.ts` | Reads table source and works out changes such as adding or deleting rows and columns |
+| `src/editor/tableEditing.ts` | Editing in cells, cursor movement, and protection of the text around tables |
+| `src/editor/math.ts` | Formula syntax and rendering (Temml, with the Cambria Math font that comes with Windows) |
+| `src/editor/diagram.ts` | Renders Mermaid diagrams, loaded only when needed |
+| `src/editor/blocks.ts` | Display and source editing of block formulas and diagrams |
+| `src/editor/headings.ts` | Finds headings |
+| `src/editor/nativeInput.ts` | Takes over input that the browser does not handle well |
+| `src/editor/lineEndings.ts` | Keeps the line endings of the original file |
+| `src/editor/commands.ts` | The actions behind the shortcuts |
+| `src/main.ts` | Tabs, opening, saving, menus |
+| `src/i18n.ts`, `src/locales/` | Interface text. To add a language, add a file to `locales` and register it in `i18n.ts` |
+| `src/settings.ts`, `src/settingsPage.ts` | Settings and the settings page |
+| `src/store.ts` | Recent files and the width of each document |
+| `src/width.ts`, `src/fileMenu.ts` | Changing the document width, the file menu |
+| `src/tabs.ts`, `src/outline.ts`, `src/zoom.ts` | Tab bar, outline, enlarged diagrams |
+| `src-tauri/src/main.rs` | Window, single instance |
+| `src-tauri/src/maximize_button.rs` | Lets the custom maximize button show the Windows 11 snap layouts |
+| `src-tauri/src/document.rs` | Reading and writing files, encodings, safe saving |
 
-## 注意
+## Notes
 
-- `@codemirror/view` 锁定在 6.43.15。6.44.0 到 6.44.5 会丢掉表格后面的换行，`test/domInput.test.ts` 能检查出来。升级前先跑 `npm test` 和 `npm run test:input`。
-- 自动测试运行打包好的程序时，要设环境变量 `AEOMARK_SEPARATE=1`，否则文件会被送到用户正开着的窗口里。
-- `scripts/install.ps1` 安装新版并恢复标签。它靠窗口标题开头的 `●` 判断有没有未保存的内容。
-- Rust 返回的错误是 `@not-found` 这样的代号，文字在 `src/locales/` 里。
-- 写在列表符号或引用符号同一行的情况：`> $$` 可以正常显示；`- $$` 只显示源码，公式另起一行就可以。
-- 已知限制：用语音或手写输入替换选中的文字时，如果选区边缘切在隐藏的符号中间，结果可能不对，可以撤销。整篇只有一张表格、一个公式块或一张图表并且全选时，这类输入没有反应，用键盘打字正常。
+- `@codemirror/view` is pinned to 6.43.15. Versions 6.44.0 to 6.44.5 lose the line break after a table, which `test/domInput.test.ts` detects. Run `npm test` and `npm run test:input` before upgrading.
+- When automated tests run the packaged app, set the environment variable `AEOMARK_SEPARATE=1`. Otherwise files are sent to the window the user already has open.
+- `scripts/install.ps1` installs a new build and restores the tabs. It relies on the `●` at the start of the window title to tell whether there is unsaved content.
+- Errors returned by Rust are codes such as `@not-found`; the text for them is in `src/locales/`.
+- Blocks on the same line as a list or quote symbol: `> $$` is displayed normally, while `- $$` only shows the source. Put the formula on a line of its own instead.
+- Known limitation: when voice or handwriting input replaces selected text and the selection ends in the middle of hidden symbols, the result may be wrong; it can be undone. When the whole document is a single table, block formula or diagram and everything is selected, this kind of input does nothing. Typing on a keyboard works normally.
+
+## License
+
+[GPL-3.0](LICENSE). Copyright (C) 2027 Jiaqi Liu.
+
+For third-party code in this repository, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

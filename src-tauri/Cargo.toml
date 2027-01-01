@@ -2,6 +2,8 @@
 name = "aeomark"
 version = "0.3.2"
 description = "AeoMark - a minimal live-preview Markdown editor"
+license = "GPL-3.0-only"
+repository = "https://github.com/arshcaria/AeoMark"
 edition = "2021"
 rust-version = "1.96"
 resolver = "3"
