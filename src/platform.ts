@@ -3,6 +3,7 @@ import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { type Key, t } from './i18n'
 
 export interface OpenedFile {
   path: string
@@ -21,8 +22,10 @@ export const takeFiles = () => invoke<string[]>('take_files')
 export const reopenRequested = () => invoke<boolean>('reopen_requested')
 export const readDocument = (path: string) => invoke<OpenedFile>('read_document', { path })
 export const diskFingerprint = (path: string) => invoke<string | null>('disk_fingerprint', { path })
-export const pickOpen = () => invoke<string | null>('pick_open')
-export const pickSave = (suggested: string) => invoke<string | null>('pick_save', { suggested })
+export const pickOpen = () => invoke<string | null>('pick_open', { allFiles: t('file.allFiles') })
+export const pickSave = (suggested: string) => invoke<string | null>('pick_save', { suggested, allFiles: t('file.allFiles') })
+/** Shows a file in the file manager. */
+export const reveal = (path: string) => invoke<void>('reveal', { path })
 export const openExternal = (url: string) => invoke<void>('open_external', { url })
 
 /** Resolves to the new fingerprint, rejects with a `SaveError`. */
@@ -34,6 +37,10 @@ export function setTitle(title: string) {
   if (isDesktop) void getCurrentWindow().setTitle(title)
 }
 
+/** The frame of the window and menus of the system. */
+export const setTheme = (theme: 'light' | 'dark' | null) => void (isDesktop && getCurrentWindow().setTheme(theme))
+
+export const requestClose = () => void getCurrentWindow().close()
 export const closeWindow = () => getCurrentWindow().destroy()
 
 export function onCloseRequested(handler: () => void) {
@@ -47,10 +54,13 @@ export function onCloseRequested(handler: () => void) {
 export const onFilesWaiting = (handler: () => void) => void listen('files-waiting', handler)
 
 /** Connects the buttons that stand in for the ones of the system. */
-export function setupWindowButtons(draw: (button: HTMLElement, maximized: boolean) => void) {
+export function setupWindowButtons(draw: (button: HTMLElement, maximized: boolean, label: Key) => void) {
   const current = getCurrentWindow()
   const maximize = document.getElementById('maximize')!
-  const update = async () => draw(maximize, await current.isMaximized())
+  const update = async () => {
+    const maximized = await current.isMaximized()
+    draw(maximize, maximized, maximized ? 'window.restore' : 'window.maximize')
+  }
   document.getElementById('minimize')!.addEventListener('click', () => void current.minimize())
   document.getElementById('close')!.addEventListener('click', () => void current.close())
   maximize.addEventListener('click', () => void current.toggleMaximize())

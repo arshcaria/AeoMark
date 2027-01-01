@@ -17,6 +17,8 @@ import {
   type TransactionSpec,
 } from '@codemirror/state'
 import { Decoration, EditorView, keymap, runScopeHandlers, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { t } from '../i18n'
+import { settings } from '../settings'
 import { drawnBlockAt } from './blocks'
 import { editorContext } from './context'
 import { previewPlugin } from './livePreview'
@@ -300,7 +302,7 @@ class TableEditing {
           showMatch,
           EditorView.lineWrapping,
           EditorView.editorAttributes.of({ class: 'cm-live' }),
-          EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': '单元格' }),
+          EditorView.contentAttributes.of({ spellcheck: String(settings.spell), 'aria-label': t('table.cell') }),
           EditorView.domEventObservers({
             focus: () => void (this.focused = true),
             blur: () => this.onBlur(view),
@@ -563,14 +565,14 @@ class TableEditing {
     }
     const align = (value: Align) => () =>
       this.edit((doc, table, at) => setAlign(doc, table, at, readAlign(doc, table, at.column) === value ? '' : value))
-    button('加行', '在下方加一行（Ctrl+Enter）', () => this.edit(addRow))
-    button('加列', '在右侧加一列', () => this.edit((_doc, table, at) => addColumn(table, at)))
-    button('删行', '删除这一行', () => this.edit((_doc, table, at) => removeRow(table, at)), 'remove-row')
-    button('删列', '删除这一列', () => this.edit((_doc, table, at) => removeColumn(table, at)))
-    button('居左', '这一列左对齐', align('left'), 'left')
-    button('居中', '这一列居中', align('center'), 'center')
-    button('居右', '这一列右对齐', align('right'), 'right')
-    button('删除表格', '删除整个表格', () => this.edit((_doc, table) => removeTable(table)))
+    button(t('table.addRow'), t('table.addRowHint'), () => this.edit(addRow))
+    button(t('table.addColumn'), t('table.addColumnHint'), () => this.edit((_doc, table, at) => addColumn(table, at)))
+    button(t('table.removeRow'), t('table.removeRowHint'), () => this.edit((_doc, table, at) => removeRow(table, at)), 'remove-row')
+    button(t('table.removeColumn'), t('table.removeColumnHint'), () => this.edit((_doc, table, at) => removeColumn(table, at)))
+    button(t('table.left'), t('table.leftHint'), align('left'), 'left')
+    button(t('table.center'), t('table.centerHint'), align('center'), 'center')
+    button(t('table.right'), t('table.rightHint'), align('right'), 'right')
+    button(t('table.remove'), t('table.removeHint'), () => this.edit((_doc, table) => removeTable(table)))
     return toolbar
   }
 

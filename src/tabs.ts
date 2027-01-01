@@ -1,5 +1,6 @@
 /** Draws the tabs in the title bar. Which tabs there are is decided in main.ts. */
-import { icon } from './ui'
+import { t } from './i18n'
+import { icon, pressedOutside } from './ui'
 
 export interface TabInfo {
   id: number
@@ -11,6 +12,7 @@ export interface TabInfo {
 export interface TabActions {
   select(id: number): void
   close(id: number): void
+  menu(id: number, x: number, y: number): void
   /** Puts a tab at another position. */
   move(id: number, to: number): void
 }
@@ -42,7 +44,8 @@ export function setupTabs(actions: TabActions) {
         el.setAttribute('role', 'tab')
         el.setAttribute('aria-selected', String(tab.id === activeId))
         el.tabIndex = tab.id === activeId ? 0 : -1
-        el.title = `${tab.path ?? tab.name}${tab.dirty ? '（未保存）' : ''}`
+        const full = tab.path ?? tab.name
+        el.title = tab.dirty ? t('tabs.titleUnsaved', { name: full }) : full
         const name = el.appendChild(document.createElement('span'))
         name.className = 'name'
         const twins = names.filter((other) => other === tab.name.toLowerCase()).length > 1
@@ -54,8 +57,8 @@ export function setupTabs(actions: TabActions) {
         close.type = 'button'
         close.className = 'x'
         close.tabIndex = -1
-        close.title = '关闭（Ctrl+W）'
-        close.setAttribute('aria-label', `关闭 ${tab.name}`)
+        close.title = t('tabs.close')
+        close.setAttribute('aria-label', t('tabs.closeNamed', { name: tab.name }))
         close.append(icon('M1 1l8 8M9 1L1 9'))
         return el
       }),
@@ -74,17 +77,20 @@ export function setupTabs(actions: TabActions) {
   // --- Pointer -------------------------------------------------------------
 
   let drag: { id: number; x: number; moving: boolean } | null = null
+  // Not on pointerdown: choosing a tab draws the strip anew, and the mousedown
+  // that follows would hit the strip itself, which starts to move the window.
   strip.addEventListener('mousedown', (event) => {
-    // Keeps the cursor in the text, and no scrolling with the middle button.
-    if (idAt(event.target) !== null) event.preventDefault()
-  })
-  strip.addEventListener('pointerdown', (event) => {
     const id = idAt(event.target)
-    if (event.button !== 0 || id === null || (event.target as HTMLElement).closest('.x')) return
+    if (id === null) return
+    // Keeps the cursor in the text, and no scrolling with the middle button.
+    event.preventDefault()
+    if (event.button !== 0 || (event.target as HTMLElement).closest('.x')) return
     drag = { id, x: event.clientX, moving: false }
     if (id !== active) actions.select(id)
   })
   strip.addEventListener('pointermove', (event) => {
+    // The button may have been released where nobody noticed.
+    if (!(event.buttons & 1)) drag = null
     if (!drag) return
     if (!drag.moving) {
       if (Math.abs(event.clientX - drag.x) < 6) return
@@ -97,10 +103,14 @@ export function setupTabs(actions: TabActions) {
     })
     if (over >= 0 && shown[over]!.id !== drag.id) actions.move(drag.id, over)
   })
-  for (const type of ['pointerup', 'pointercancel'] as const) strip.addEventListener(type, () => (drag = null))
+  for (const type of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(type, () => (drag = null))
   strip.addEventListener('click', (event) => {
     const id = idAt(event.target)
     if (id !== null && (event.target as HTMLElement).closest('.x')) actions.close(id)
+  })
+  strip.addEventListener('contextmenu', (event) => {
+    const id = idAt(event.target)
+    if (id !== null) actions.menu(id, event.clientX, event.clientY)
   })
   strip.addEventListener('auxclick', (event) => {
     const id = idAt(event.target)
@@ -130,7 +140,7 @@ export function setupTabs(actions: TabActions) {
         button.type = 'button'
         if (tab.id === active) button.setAttribute('aria-current', 'true')
         button.appendChild(document.createElement('span')).textContent = tab.name
-        button.appendChild(document.createElement('kbd')).textContent = tab.dirty ? '未保存' : folderOf(tab.path)
+        button.appendChild(document.createElement('kbd')).textContent = tab.dirty ? t('tabs.unsaved') : folderOf(tab.path)
         button.addEventListener('click', () => {
           showList(false)
           actions.select(tab.id)
@@ -148,10 +158,7 @@ export function setupTabs(actions: TabActions) {
     showList(false)
     more.focus()
   })
-  document.addEventListener('mousedown', (event) => {
-    const target = event.target as Node
-    if (!list.contains(target) && !more.contains(target)) showList(false)
-  })
+  pressedOutside([list, more], () => showList(false))
 
   return { draw }
 }

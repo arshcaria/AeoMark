@@ -2,6 +2,7 @@
 import { EditorView, type ViewUpdate } from '@codemirror/view'
 import { findHeadings, type Heading } from './editor/headings'
 import { linePrefix } from './editor/structure'
+import { t } from './i18n'
 import { icon } from './ui'
 
 const NARROW = '(max-width: 760px)'
@@ -56,7 +57,7 @@ export function setupOutline(view: EditorView) {
       if (!rows.length) {
         const empty = nav.appendChild(document.createElement('p'))
         empty.className = 'empty'
-        empty.textContent = '还没有标题。用 Ctrl+1 到 Ctrl+6 设置标题后，会列在这里。'
+        empty.textContent = t('outline.empty')
       }
     }
     // Typing above moves headings without changing what is drawn.
@@ -74,7 +75,7 @@ export function setupOutline(view: EditorView) {
     fold.className = 'fold'
     fold.append(icon('M3 1l4 4-4 4'))
     if (parent) {
-      fold.setAttribute('aria-label', '折叠或展开')
+      fold.setAttribute('aria-label', t('outline.fold'))
       fold.setAttribute('aria-expanded', String(!folded.has(heading.from)))
     } else fold.style.visibility = 'hidden'
     const go = el.appendChild(document.createElement('button'))
@@ -153,6 +154,12 @@ export function setupOutline(view: EditorView) {
   return {
     toggle,
     refresh,
+    /** The language has changed. */
+    redraw() {
+      drawn = ''
+      nav.replaceChildren()
+      refresh()
+    },
     /** Another document is shown. */
     reset() {
       folded = new Set()

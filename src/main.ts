@@ -2,7 +2,7 @@ import { redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import type { EditorState, StateCommand, StateEffect, Text } from '@codemirror/state'
 import { EditorView, runScopeHandlers, type ViewUpdate } from '@codemirror/view'
-import { createState, setContext, setLivePreview } from './editor'
+import { createState, setContext, setLivePreview, updatePreferences } from './editor'
 import {
   insertCodeBlock,
   insertDiagram,
@@ -15,10 +15,16 @@ import {
 } from './editor/commands'
 import type { EditorContext } from './editor/context'
 import { mainLineEnding, serialize } from './editor/lineEndings'
+import { setupFileMenu } from './fileMenu'
+import { errorText, type Key, locale, t, translatePage } from './i18n'
 import { setupOutline } from './outline'
 import * as platform from './platform'
+import { onSettings, readStore, settings } from './settings'
+import { setupSettingsPage } from './settingsPage'
+import { addRecent, forgetRecent, storedWidth, storeWidth } from './store'
 import { setupTabs } from './tabs'
-import { ask, countWords, flash, icon, setupMenu, tell } from './ui'
+import { ask, countWords, flash, icon, menuGroups, setupContextMenu, setupPopup, tell } from './ui'
+import { setupWidth } from './width'
 
 interface OpenFile {
   path: string | null
@@ -28,8 +34,16 @@ interface OpenFile {
 
 const untitled = (): OpenFile => ({ path: null, encoding: 'UTF-8', fingerprint: null })
 
+/** Where the reader was, as positions in the text. */
+interface Place {
+  head: number
+  top: number
+}
+
 interface Tab {
   readonly id: number
+  /** The settings are a tab without a document. */
+  readonly settings: boolean
   file: OpenFile
   /** Out of date for the tab that is shown, see `stateOf`. */
   state: EditorState
@@ -37,10 +51,19 @@ interface Tab {
   dirty: boolean
   live: boolean
   scroll: StateEffect<unknown> | null
+  place: Place | null
+  /** `undefined` uses the default. */
+  width: number | undefined
+  /** Saving automatically failed. Left to the user from then on. */
+  stuck: boolean
+  /** Which `preferences` its state was made with. */
+  preferences: number
 }
 
 let live = true
 let serial = 0
+/** Counts the changes of language and settings that editors have to follow. */
+let preferences = 0
 let tabs: Tab[] = []
 let active: Tab
 /** Tabs that were closed, most recent last. */
@@ -53,7 +76,7 @@ const outline = setupOutline(view)
 // --- Tabs ----------------------------------------------------------------
 
 const stateOf = (tab: Tab) => (tab === active ? view.state : tab.state)
-const nameOf = (tab: Tab) => tab.file.path?.split(/[\\/]/).pop() ?? '未命名'
+const nameOf = (tab: Tab) => (tab.settings ? t('settings') : (tab.file.path?.split(/[\\/]/).pop() ?? t('app.untitled')))
 const samePath = (a: string | null, b: string) => a?.toLowerCase() === b.toLowerCase()
 
 function editorContext({ path }: OpenFile): EditorContext {
@@ -61,7 +84,7 @@ function editorContext({ path }: OpenFile): EditorContext {
     resolveImage: (src) => platform.imageUrl(src, path),
     openLink(url) {
       if (!platform.isDesktop) return
-      platform.openExternal(url).catch((error) => tell('无法打开链接', String(error)))
+      platform.openExternal(url).catch((error) => tell(t('dialog.cannotOpenLink'), errorText(error)))
     },
   }
 }
@@ -70,9 +93,13 @@ function setText(tab: Tab, text: string, file: OpenFile) {
   tab.file = file
   tab.live = live
   tab.scroll = null
+  tab.place = null
+  tab.stuck = false
+  tab.preferences = preferences
   tab.state = createState(text, {
     context: editorContext(file),
     live,
+    newLine: settings.eol === 'crlf' ? '\r\n' : '\n',
     extra: EditorView.updateListener.of((update) => {
       if (update.docChanged) documentChanged(update)
     }),
@@ -81,21 +108,48 @@ function setText(tab: Tab, text: string, file: OpenFile) {
   tab.dirty = false
 }
 
-function createTab(text: string, file: OpenFile): Tab {
-  const tab = { id: ++serial } as Tab
+function createTab(text: string, file: OpenFile, isSettings = false): Tab {
+  const tab = { id: ++serial, settings: isSettings, width: file.path ? storedWidth(file.path) : undefined } as Tab
   setText(tab, text, file)
   return tab
+}
+
+/** Remembers how the active tab looks before another one is shown. */
+function keep() {
+  active.state = view.state
+  if (active.settings) return
+  active.scroll = view.scrollSnapshot()
+  active.place = placeNow()
+}
+
+function placeNow(): Place {
+  const top = view.scrollDOM.getBoundingClientRect().top - view.documentTop
+  return { head: view.state.selection.main.head, top: top > 0 ? view.lineBlockAtHeight(top).from : 0 }
 }
 
 /** Shows the state that is stored in the tab. */
 function display(tab: Tab) {
   active = tab
+  document.body.classList.toggle('on-settings', tab.settings)
+  document.getElementById('settings')!.hidden = !tab.settings
+  document.getElementById('editor')!.hidden = tab.settings
   view.setState(tab.state)
+  if (tab.preferences !== preferences) updatePreferences(view)
+  tab.preferences = preferences
   if (tab.live !== live) setLivePreview(view, live)
   tab.live = live
   view.scrollDOM.scrollTop = 0
   if (tab.scroll) view.dispatch({ effects: tab.scroll })
+  else if (tab.place) {
+    const at = (pos: number) => Math.min(pos, view.state.doc.length)
+    const { head, top } = tab.place
+    view.dispatch({
+      selection: { anchor: at(head) },
+      effects: top ? EditorView.scrollIntoView(at(top), { y: 'start', yMargin: 0 }) : [],
+    })
+  }
   outline.reset()
+  width.apply()
   updateStatus()
   updateCount()
   drawTabs()
@@ -104,39 +158,78 @@ function display(tab: Tab) {
 
 function show(tab: Tab) {
   if (tab === active) return view.focus()
-  active.state = view.state
-  active.scroll = view.scrollSnapshot()
+  keep()
   display(tab)
 }
 
-const isBlank = (tab: Tab) => !tab.file.path && !tab.dirty && stateOf(tab).doc.length === 0
+const isBlank = (tab: Tab) => !tab.settings && !tab.file.path && !tab.dirty && stateOf(tab).doc.length === 0
 
 /** Opens a document. An untouched empty tab makes room for it. */
-function addTab(text: string, file: OpenFile) {
+function addTab(text: string, file: OpenFile, place: Place | null = null) {
   const tab = createTab(text, file)
+  tab.place = place
   const at = tabs.indexOf(active)
   if (file.path && isBlank(active)) tabs[at] = tab
   else tabs.splice(at + 1, 0, tab)
-  active.state = view.state
-  active.scroll = view.scrollSnapshot()
+  keep()
   display(tab)
 }
 
 function removeTab(tab: Tab) {
   const at = tabs.indexOf(tab)
-  tab.state = stateOf(tab)
-  if (tab === active) tab.scroll = view.scrollSnapshot()
+  if (tab === active) keep()
+  const blank = isBlank(tab)
   tabs.splice(at, 1)
-  if (!isBlank(tab)) closed.push(tab)
+  if (!blank && !tab.settings) closed.push(tab)
   if (closed.length > CLOSED_LIMIT) closed.shift()
   if (!tabs.length) tabs.push(createTab('', untitled()))
-  if (tab === active) display(tabs[Math.min(at, tabs.length - 1)]!)
+  const next = tab.settings && tabs.includes(beforeSettings!) ? beforeSettings! : tabs[Math.min(at, tabs.length - 1)]!
+  if (tab === active) display(next)
   else drawTabs()
 }
+
+/** Where closing the settings leads back to. */
+let beforeSettings: Tab | null = null
+function openSettings() {
+  const open = tabs.find((tab) => tab.settings)
+  if (!active.settings) beforeSettings = active
+  if (open) show(open)
+  else {
+    const tab = createTab('', untitled(), true)
+    tabs.push(tab)
+    keep()
+    display(tab)
+  }
+  document.querySelector<HTMLElement>('#settings select')?.focus()
+}
+
+const width = setupWidth(view, {
+  get: () => active.width,
+  set(value) {
+    active.width = value
+    if (active.file.path) storeWidth(active.file.path, value)
+  },
+})
+
+const openTabMenu = setupContextMenu(document.getElementById('tab-menu')!, () => view.focus())
 
 const drawStrip = setupTabs({
   select: (id) => switchTo(tabs.find((tab) => tab.id === id)!),
   close: (id) => closeTab(tabs.find((tab) => tab.id === id)!),
+  menu(id, x, y) {
+    const at = tabs.findIndex((tab) => tab.id === id)
+    const tab = tabs[at]!
+    const many = (label: Key, targets: Tab[]) => ({ label: t(label), disabled: !targets.length, run: () => closeTabs(targets, tab) })
+    openTabMenu(x, y, [
+      [
+        { label: t('tabs.closeThis'), keys: tab === active ? 'Ctrl+W' : undefined, run: () => closeTab(tab) },
+        many('tabs.closeOthers', tabs.filter((other) => other !== tab)),
+        many('tabs.closeLeft', tabs.slice(0, at)),
+        many('tabs.closeRight', tabs.slice(at + 1)),
+      ],
+      [{ label: t('tabs.openFolder'), disabled: !tab.file.path || !platform.isDesktop, run: () => reveal(tab) }],
+    ])
+  },
   move(id, to) {
     const [tab] = tabs.splice(tabs.findIndex((other) => other.id === id), 1)
     tabs.splice(to, 0, tab!)
@@ -145,13 +238,41 @@ const drawStrip = setupTabs({
 }).draw
 
 const SESSION = 'session'
-const lastSession = localStorage.getItem(SESSION)
+interface Entry extends Place {
+  path: string
+}
+/** Until 0.2 only the paths were stored. */
+interface Session {
+  tabs?: Entry[]
+  paths?: string[]
+  active: string | null
+}
+const lastSession = readStore<Session>(SESSION, { tabs: [], active: null })
+/** Documents of the last session that are still being read. */
+let pending: Entry[] = []
 
 function drawTabs() {
   drawStrip(tabs.map((tab) => ({ id: tab.id, name: nameOf(tab), path: tab.file.path, dirty: tab.dirty })), active.id)
-  const paths = tabs.flatMap((tab) => tab.file.path ?? [])
-  localStorage.setItem(SESSION, JSON.stringify({ paths, active: active.file.path }))
+  saveSession()
 }
+
+/** While typing, `measure` stays off: looking up the place would force a layout. */
+function saveSession(measure = false) {
+  if (measure && !active.settings) active.place = placeNow()
+  const entries = tabs.flatMap((tab) => {
+    const { path } = tab.file
+    return path ? { path, ...(tab.place ?? { head: 0, top: 0 }) } : []
+  })
+  const shown = active.settings ? beforeSettings : active
+  const session: Session = { tabs: [...entries, ...pending], active: shown?.file.path ?? null }
+  localStorage.setItem(SESSION, JSON.stringify(session))
+}
+
+let sessionTimer = 0
+view.scrollDOM.addEventListener('scroll', () => {
+  clearTimeout(sessionTimer)
+  sessionTimer = window.setTimeout(() => saveSession(true), 500)
+})
 
 let countTimer = 0
 function documentChanged(update: ViewUpdate) {
@@ -159,6 +280,7 @@ function documentChanged(update: ViewUpdate) {
   updateDirty(active)
   clearTimeout(countTimer)
   countTimer = window.setTimeout(updateCount, 300)
+  autosaveSoon()
 }
 
 function updateDirty(tab: Tab) {
@@ -176,11 +298,13 @@ function updateStatus() {
   if (title !== shownTitle) platform.setTitle((shownTitle = title))
   const ending = { '\n': 'LF', '\r\n': 'CRLF', '\r': 'CR' }[mainLineEnding(view.state)]
   document.getElementById('format')!.textContent = `${active.file.encoding} · ${ending}`
-  document.getElementById('mode')!.textContent = live ? '即时渲染' : '源码模式'
+  document.getElementById('mode')!.textContent = t(live ? 'mode.live' : 'mode.source')
 }
 
 function updateCount() {
-  document.getElementById('count')!.textContent = `${countWords(view.state.doc.toString()).toLocaleString()} 字`
+  const count = countWords(view.state.doc.toString())
+  const text = t(count === 1 ? 'count.word' : 'count.words', { count: count.toLocaleString(locale()) })
+  document.getElementById('count')!.textContent = text
 }
 
 // --- Files ---------------------------------------------------------------
@@ -192,9 +316,10 @@ function exclusive(task: () => Promise<unknown>) {
     if (busy) return
     busy = true
     try {
+      if (autosaving) await autosaving
       await task()
     } catch (error) {
-      await tell('出错了', String(error))
+      await tell(t('app.error'), errorText(error))
     } finally {
       busy = false
       if (!document.querySelector('dialog[open]')) view.focus()
@@ -203,15 +328,14 @@ function exclusive(task: () => Promise<unknown>) {
   }
 }
 
-async function save(as = false): Promise<boolean> {
-  if (!platform.isDesktop) return false
-  // Another tab may be shown by the time the file is written.
-  const tab = active
+/** Another tab may be shown by the time the file is written. */
+async function save(as = false, tab = active): Promise<boolean> {
+  if (!platform.isDesktop || tab.settings) return false
   const { file } = tab
   let { path, fingerprint } = file
   if (as || !path) {
-    const firstLine = view.state.doc.line(1).text.replace(/[#*`$<>:"/\\|?]/g, '').trim().slice(0, 60)
-    path = await platform.pickSave(file.path ?? `${firstLine || '未命名'}.md`)
+    const firstLine = stateOf(tab).doc.line(1).text.replace(/[#*`$<>:"/\\|?]/g, '').trim().slice(0, 60)
+    path = await platform.pickSave(file.path ?? `${firstLine || t('app.untitled')}.md`)
     if (!path) return false
     fingerprint = null
   }
@@ -223,13 +347,13 @@ async function save(as = false): Promise<boolean> {
   } catch (e) {
     const error = e as platform.SaveError
     if (error.kind !== 'conflict') {
-      await tell('保存失败', error.message ?? String(e))
+      await tell(t('dialog.saveFailed'), errorText(e))
       return false
     }
-    const answer = await ask('文件已被其他程序修改', `“${nameOf(tab)}”在磁盘上的内容和打开时不同。要用当前内容覆盖它吗？`, [
-      { value: 'overwrite', label: '覆盖' },
-      { value: 'as', label: '另存为', primary: true },
-      { value: '', label: '取消' },
+    const answer = await ask(t('dialog.changedOnDisk'), t('dialog.overwriteText', { name: nameOf(tab) }), [
+      { value: 'overwrite', label: t('dialog.overwrite') },
+      { value: 'as', label: t('dialog.saveAs'), primary: true },
+      { value: '', label: t('cancel') },
     ])
     if (answer === 'as') {
       show(tab)
@@ -239,7 +363,7 @@ async function save(as = false): Promise<boolean> {
     try {
       result = await platform.writeDocument(path, text, file.encoding, null)
     } catch (again) {
-      await tell('保存失败', (again as { message?: string }).message ?? String(again))
+      await tell(t('dialog.saveFailed'), errorText(again))
       return false
     }
   }
@@ -247,7 +371,10 @@ async function save(as = false): Promise<boolean> {
   tab.file = { ...file, path, fingerprint: result }
   tab.savedDoc = state.doc
   tab.dirty = !stateOf(tab).doc.eq(state.doc)
+  tab.stuck = false
   if (moved) {
+    addRecent(path)
+    storeWidth(path, tab.width)
     // Saved over a file that is open in another tab: this one replaces it.
     for (const other of tabs.filter((other) => other !== tab && samePath(other.file.path, path))) {
       if (!other.dirty) tabs.splice(tabs.indexOf(other), 1)
@@ -257,26 +384,60 @@ async function save(as = false): Promise<boolean> {
   }
   updateStatus()
   drawTabs()
-  flash('已保存')
+  flash(t('message.saved'))
   return true
 }
 
 /** False when the user wants to keep the tab. */
 async function mayClose(tab: Tab): Promise<boolean> {
   if (!tab.dirty) return true
+  if (settings.autosave && tab.file.path && !tab.stuck) return save(false, tab)
   show(tab)
-  const answer = await ask('保存更改吗？', `“${nameOf(tab)}”有未保存的更改。`, [
-    { value: 'save', label: '保存', primary: true },
-    { value: 'discard', label: '不保存' },
-    { value: '', label: '取消' },
+  const answer = await ask(t('dialog.saveChanges'), t('dialog.unsavedText', { name: nameOf(tab) }), [
+    { value: 'save', label: t('dialog.save'), primary: true },
+    { value: 'discard', label: t('dialog.discard') },
+    { value: '', label: t('cancel') },
   ])
   if (answer === 'save') return save()
   return answer === 'discard'
 }
 
-async function openPath(path: string) {
+let autosaving: Promise<void> | null = null
+let autosaveTimer = 0
+function autosaveSoon(delay = 1000) {
+  clearTimeout(autosaveTimer)
+  if (settings.autosave && platform.isDesktop) autosaveTimer = window.setTimeout(autosave, delay)
+}
+
+/** Never asks anything and never takes the focus. */
+function autosave() {
+  if (!settings.autosave) return
+  if (busy || autosaving) return autosaveSoon()
+  const due = tabs.filter((tab) => tab.dirty && tab.file.path && !tab.stuck)
+  if (!due.length) return
+  autosaving = (async () => {
+    for (const tab of due) {
+      const state = stateOf(tab)
+      const { file } = tab
+      try {
+        const fingerprint = await platform.writeDocument(file.path!, serialize(state), file.encoding, file.fingerprint)
+        tab.file = { ...file, fingerprint }
+        tab.savedDoc = state.doc
+        tab.dirty = !stateOf(tab).doc.eq(state.doc)
+      } catch {
+        tab.stuck = true
+        flash(t('message.autosaveFailed'), 8000)
+      }
+    }
+    updateStatus()
+    drawTabs()
+  })().finally(() => (autosaving = null))
+}
+
+async function openPath(path: string, place: Place | null = null) {
   const open = tabs.find((tab) => samePath(tab.file.path, path))
   if (open) {
+    addRecent(path)
     show(open)
     return refreshFromDisk()
   }
@@ -284,11 +445,13 @@ async function openPath(path: string) {
   try {
     opened = await platform.readDocument(path)
   } catch (error) {
-    await tell('无法打开文件', `${path}\n${error}`)
+    forgetRecent(path)
+    await tell(t('dialog.cannotOpenFile'), `${path}\n${errorText(error)}`)
     return
   }
   const { text, ...file } = opened
-  addTab(text, file)
+  addTab(text, file, place)
+  addRecent(file.path)
 }
 
 /** Files opened in the file manager while this window is already there. */
@@ -309,15 +472,31 @@ const openFile = exclusive(async () => {
 })
 const saveFile = exclusive(() => save())
 const saveFileAs = exclusive(() => save(true))
+const saveAll = exclusive(async () => {
+  for (const tab of tabs.filter((tab) => tab.dirty)) {
+    if (!tab.file.path) show(tab)
+    if (!(await save(false, tab))) return
+  }
+})
+const openRecent = (path: string) => void exclusive(() => openPath(path))()
 const closeTab = (tab: Tab) =>
   void exclusive(async () => {
     if (await mayClose(tab)) removeTab(tab)
   })()
 
+/** All or none: cancelling one question keeps every tab. Afterwards `kept` is shown if the active one is gone. */
+const closeTabs = (targets: Tab[], kept: Tab) =>
+  void exclusive(async () => {
+    const before = active
+    for (const tab of targets) if (!(await mayClose(tab))) return
+    show(targets.includes(before) ? kept : before)
+    for (const tab of targets) if (tabs.includes(tab)) removeTab(tab)
+  })()
+
 /** With changes that were not saved, if there were any. */
 const reopenTab = exclusive(async () => {
   const tab = closed.pop()
-  if (!tab) return flash('没有刚关闭的标签')
+  if (!tab) return flash(t('message.nothingClosed'))
   const open = tab.file.path && tabs.find((other) => samePath(other.file.path, tab.file.path!))
   if (open) return show(open)
   tabs.splice(tabs.indexOf(active) + 1, 0, tab)
@@ -340,13 +519,14 @@ async function refreshFromDisk() {
   // Meanwhile another tab may have been chosen, or this one saved.
   if (now === null || tab !== active || tab.file.fingerprint !== fingerprint || now === fingerprint) return
   if (tab.dirty) {
-    const answer = await ask('文件已被其他程序修改', `“${nameOf(tab)}”在磁盘上有新内容，你这里也有未保存的更改。`, [
-      { value: 'keep', label: '保留我的更改', primary: true },
-      { value: 'reload', label: '载入磁盘上的内容' },
+    const answer = await ask(t('dialog.changedOnDisk'), t('dialog.bothChanged', { name: nameOf(tab) }), [
+      { value: 'keep', label: t('dialog.keepMine'), primary: true },
+      { value: 'reload', label: t('dialog.reload') },
     ])
     if (answer !== 'reload') {
       // Already decided, so saving does not ask again.
       tab.file = { ...tab.file, fingerprint: now }
+      tab.stuck = false
       return
     }
   }
@@ -360,13 +540,56 @@ async function refreshFromDisk() {
   display(tab)
   view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } })
   view.scrollDOM.scrollTop = scrollTop
-  flash('已载入磁盘上的新内容')
+  flash(t('message.reloaded'))
 }
 const checkDisk = exclusive(refreshFromDisk)
+
+/** Brings back the documents of the last session. Files from outside are shown on top of them. */
+async function restore(files: string[], reopen: boolean) {
+  const entries = settings.restore || reopen ? (lastSession.tabs ?? lastSession.paths?.map((path) => ({ path, head: 0, top: 0 })) ?? []) : []
+  pending = [...entries]
+  const reads = entries.map((entry) => platform.readDocument(entry.path).catch(() => null))
+  const entryOf = (path: string | null) => entries.findIndex((entry) => samePath(path, entry.path))
+  if (files.length) {
+    await exclusive(async () => {
+      for (const path of files) await openPath(path, entries[entryOf(path)])
+    })()
+  } else {
+    // The one that was shown comes first, the others follow without being waited for.
+    const opened = await reads[entryOf(lastSession.active)]
+    if (opened) {
+      const { text, ...file } = opened
+      addTab(text, file, entries[entryOf(file.path)])
+    }
+  }
+  let previous: Tab | undefined
+  let missing = 0
+  for (const [i, entry] of entries.entries()) {
+    const opened = await reads[i]
+    pending.shift()
+    let tab = tabs.find((tab) => samePath(tab.file.path, entry.path))
+    if (!tab && opened) {
+      const { text, ...file } = opened
+      tab = createTab(text, file)
+      tab.place = entry
+      tabs.splice(previous ? tabs.indexOf(previous) + 1 : 0, 0, tab)
+    }
+    if (tab) previous = tab
+    else missing++
+  }
+  if (previous && isBlank(active)) {
+    const blank = active
+    show(previous)
+    tabs.splice(tabs.indexOf(blank), 1)
+  }
+  drawTabs()
+  if (missing) flash(t('message.missing', { count: missing }), 8000)
+}
 
 // --- Commands ------------------------------------------------------------
 
 function toggleMode() {
+  if (active.settings) return
   live = active.live = !live
   setLivePreview(view, live)
   updateStatus()
@@ -378,52 +601,85 @@ const edit = (command: StateCommand) => () => {
   view.focus()
 }
 
-setupMenu(
-  [
-    [
+const find = () => {
+  if (!active.settings) openSearchPanel(view)
+}
+const reveal = (tab: Tab) => platform.reveal(tab.file.path!).catch((error) => tell(t('app.error'), errorText(error)))
+const copyPath = () =>
+  navigator.clipboard.writeText(active.file.path!).then(
+    () => flash(t('message.pathCopied')),
+    (error) => tell(t('app.error'), errorText(error)),
+  )
+
+const fileMenu = setupFileMenu(
+  () => {
+    const noPath = !active.file.path || !platform.isDesktop
+    return [
       [
-        { label: '新建', keys: 'Ctrl+N', run: newFile },
-        { label: '打开…', keys: 'Ctrl+O', run: openFile },
-        { label: '保存', keys: 'Ctrl+S', run: saveFile },
-        { label: '另存为…', keys: 'Ctrl+Shift+S', run: saveFileAs },
-        { label: '关闭标签', keys: 'Ctrl+W', run: () => closeTab(active) },
-        { label: '恢复关闭的标签', keys: 'Ctrl+Shift+T', run: reopenTab },
+        { label: t('file.new'), keys: 'Ctrl+N', run: newFile },
+        { label: t('file.open'), keys: 'Ctrl+O', run: openFile },
       ],
       [
-        { label: '撤销', keys: 'Ctrl+Z', run: edit(undo) },
-        { label: '重做', keys: 'Ctrl+Y', run: edit(redo) },
-        { label: '查找和替换', keys: 'Ctrl+F', run: () => openSearchPanel(view) },
+        { label: t('file.save'), keys: 'Ctrl+S', disabled: active.settings, run: saveFile },
+        { label: t('file.saveAs'), keys: 'Ctrl+Shift+S', disabled: active.settings, run: saveFileAs },
+        { label: t('file.saveAll'), keys: 'Ctrl+Alt+S', disabled: !tabs.some((tab) => tab.dirty), run: saveAll },
       ],
       [
-        { label: '大纲', keys: 'Ctrl+Shift+1', run: outline.toggle },
-        { label: '源码模式', keys: 'Ctrl+/', run: toggleMode },
-      ],
-    ],
-    [
-      [
-        { label: '粗体', keys: 'Ctrl+B', run: edit(toggleInline('StrongEmphasis')) },
-        { label: '斜体', keys: 'Ctrl+I', run: edit(toggleInline('Emphasis')) },
-        { label: '链接', keys: 'Ctrl+K', run: edit(insertLink) },
-        { label: '二级标题', keys: 'Ctrl+2', run: edit(setHeading(2)) },
-        { label: '正文', keys: 'Ctrl+0', run: edit(setHeading(0)) },
+        { label: t('file.reveal'), disabled: noPath, run: () => reveal(active) },
+        { label: t('file.copyPath'), disabled: noPath, run: copyPath },
       ],
       [
-        { label: '无序列表', keys: 'Ctrl+Shift+]', run: edit(toggleLines('bullet')) },
-        { label: '有序列表', keys: 'Ctrl+Shift+[', run: edit(toggleLines('number')) },
-        { label: '任务列表', keys: 'Ctrl+Shift+X', run: edit(toggleLines('task')) },
-        { label: '引用', keys: 'Ctrl+Shift+Q', run: edit(toggleLines('quote')) },
+        { label: t('file.close'), keys: 'Ctrl+W', run: () => closeTab(active) },
+        { label: t('file.reopen'), keys: 'Ctrl+Shift+T', disabled: !closed.length, run: reopenTab },
       ],
       [
-        { label: '表格', keys: 'Ctrl+T', run: edit(insertTable) },
-        { label: '代码块', keys: 'Ctrl+Shift+K', run: edit(insertCodeBlock) },
-        { label: '公式', keys: 'Ctrl+Shift+M', run: edit(insertMath) },
-        { label: 'Mermaid 图表', run: edit(insertDiagram) },
+        { label: t('file.find'), keys: 'Ctrl+F', disabled: active.settings, run: find },
+        { label: t('settings'), keys: 'Ctrl+,', run: openSettings },
       ],
-    ],
-  ],
+      [{ label: t('file.exit'), keys: 'Alt+F4', disabled: !platform.isDesktop, run: platform.requestClose }],
+    ]
+  },
+  openRecent,
+  () => view.focus(),
+)
+
+const editItem = (key: Key, keys: string | undefined, command: StateCommand) => ({ label: t(key), keys, run: edit(command) })
+setupPopup(
+  document.getElementById('menu-button')!,
+  document.getElementById('menu')!,
+  (menu, close) => {
+    const columns = [
+      [
+        [editItem('edit.undo', 'Ctrl+Z', undo), editItem('edit.redo', 'Ctrl+Y', redo)],
+        [
+          editItem('edit.bold', 'Ctrl+B', toggleInline('StrongEmphasis')),
+          editItem('edit.italic', 'Ctrl+I', toggleInline('Emphasis')),
+          editItem('edit.link', 'Ctrl+K', insertLink),
+          editItem('edit.heading', 'Ctrl+2', setHeading(2)),
+          editItem('edit.text', 'Ctrl+0', setHeading(0)),
+        ],
+      ],
+      [
+        [
+          editItem('edit.bullets', 'Ctrl+Shift+]', toggleLines('bullet')),
+          editItem('edit.numbers', 'Ctrl+Shift+[', toggleLines('number')),
+          editItem('edit.tasks', 'Ctrl+Shift+X', toggleLines('task')),
+          editItem('edit.quote', 'Ctrl+Shift+Q', toggleLines('quote')),
+        ],
+        [
+          editItem('edit.table', 'Ctrl+T', insertTable),
+          editItem('edit.code', 'Ctrl+Shift+K', insertCodeBlock),
+          editItem('edit.math', 'Ctrl+Shift+M', insertMath),
+          editItem('edit.diagram', undefined, insertDiagram),
+        ],
+      ],
+    ]
+    menu.append(...columns.map((groups) => menuGroups(groups, close)))
+  },
   () => view.focus(),
 )
 for (const [id, path] of Object.entries({
+  'file-button': 'M0 1h10M0 5h10M0 9h10',
   'new-tab': 'M5 0v10M0 5h10',
   'all-tabs-button': 'M1 3l4 4 4-4',
   'outline-close': 'M1 1l8 8M9 1L1 9',
@@ -441,12 +697,14 @@ const shortcuts: Record<string, () => void> = {
   'ctrl+o': openFile,
   'ctrl+s': saveFile,
   'ctrl+shift+s': saveFileAs,
+  'ctrl+alt+s': saveAll,
+  'ctrl+,': openSettings,
   'ctrl+/': toggleMode,
   'ctrl+w': () => closeTab(active),
   'ctrl+shift+t': reopenTab,
   'ctrl+tab': stepTab(1),
   'ctrl+shift+tab': stepTab(-1),
-  'ctrl+shift+1': outline.toggle,
+  'ctrl+shift+1': () => active.settings || outline.toggle(),
 }
 // Browser shortcuts that would throw the document away or make no sense here.
 const blocked = new Set(['f5', 'ctrl+f5', 'ctrl+r', 'ctrl+shift+r', 'ctrl+p', 'ctrl+j', 'ctrl+u', 'ctrl+g', 'f3', 'f7'])
@@ -466,11 +724,24 @@ window.addEventListener(
       event.preventDefault()
     } else if (key === 'ctrl+f' && !view.dom.contains(document.activeElement)) {
       event.preventDefault()
-      runScopeHandlers(view, event, 'editor')
+      if (!active.settings) runScopeHandlers(view, event, 'editor')
     }
   },
   true,
 )
+
+/** Alt pressed and released on its own opens the menu. */
+let onlyAlt = false
+window.addEventListener('keydown', (event) => (onlyAlt = event.key === 'Alt' && !event.ctrlKey && !event.shiftKey), true)
+window.addEventListener('keyup', (event) => {
+  if (event.key !== 'Alt') return
+  event.preventDefault()
+  if (onlyAlt && !document.querySelector('dialog[open]')) fileMenu.toggle()
+  onlyAlt = false
+})
+for (const type of ['mousedown', 'wheel', 'blur'] as const) {
+  window.addEventListener(type, () => (onlyAlt = false), { capture: true, passive: true })
+}
 
 // The browser menu is only useful where text can be edited; elsewhere it offers "Reload".
 window.addEventListener('contextmenu', (event) => {
@@ -480,19 +751,55 @@ window.addEventListener('contextmenu', (event) => {
   if (!closest || closest.matches('[contenteditable=false]')) event.preventDefault()
 })
 
+function applyAppearance() {
+  const root = document.documentElement
+  if (settings.theme === 'system') delete root.dataset.theme
+  else root.dataset.theme = settings.theme
+  root.style.setProperty('--size', `${settings.size}px`)
+  root.style.setProperty('--leading', String(settings.leading))
+  root.style.setProperty('--body', `var(--${settings.font})`)
+}
+
+onSettings((changed) => {
+  applyAppearance()
+  if (changed('theme')) platform.setTheme(settings.theme === 'system' ? null : settings.theme)
+  if (changed('language') || changed('spell')) {
+    preferences++
+    updatePreferences(view)
+    active.preferences = preferences
+  }
+  if (changed('language')) {
+    translatePage()
+    updateStatus()
+    updateCount()
+    drawTabs()
+    outline.redraw()
+  }
+  if (changed('eol')) for (const tab of tabs) if (isBlank(tab) && tab !== active) setText(tab, '', tab.file)
+  autosaveSoon()
+  width.apply()
+})
+
+applyAppearance()
+translatePage()
+setupSettingsPage()
+if (settings.theme !== 'system') platform.setTheme(settings.theme)
+
 const first = createTab('', untitled())
 tabs.push(first)
 display(first)
 
 if (platform.isDesktop) {
   document.getElementById('window-buttons')!.hidden = false
-  platform.setupWindowButtons((button, maximized) => {
+  platform.setupWindowButtons((button, maximized, label) => {
     button.replaceChildren(icon(maximized ? 'M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z' : 'M.5.5h9v9h-9z'))
-    button.setAttribute('aria-label', maximized ? '还原' : '最大化')
+    button.dataset.tLabel = label
+    button.setAttribute('aria-label', t(label))
   })
   platform.onCloseRequested(
     exclusive(async () => {
       for (const tab of [...tabs]) if (!(await mayClose(tab))) return
+      saveSession(true)
       await platform.closeWindow()
     }),
   )
@@ -502,14 +809,12 @@ if (platform.isDesktop) {
     })(),
   )
   window.addEventListener('focus', () => void checkDisk())
+  window.addEventListener('blur', () => {
+    saveSession(true)
+    autosaveSoon(0)
+  })
   platform.onFilesWaiting(() => void openWaiting())
-  void exclusive(async () => {
-    if (lastSession && (await platform.reopenRequested())) {
-      const { paths, active: last } = JSON.parse(lastSession) as { paths: string[]; active: string | null }
-      for (const path of last ? [...paths, last] : paths) await openPath(path)
-    }
-    for (const path of await platform.takeFiles()) await openPath(path)
-  })()
+  void (async () => restore(await platform.takeFiles(), await platform.reopenRequested()))()
 } else {
   window.addEventListener('beforeunload', (event) => {
     if (tabs.some((tab) => tab.dirty)) event.preventDefault()

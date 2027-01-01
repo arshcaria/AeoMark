@@ -160,3 +160,50 @@ it('opens a block for a search result inside it', () => {
   expect(view!.state.selection.main).toMatchObject({ from: 6, to: 7 })
   expect(view!.state.field(blockField).open).toHaveLength(1)
 })
+
+describe('in quotes', () => {
+  const found = (text: string) => {
+    const { blocks } = at(text).field(blockField)
+    return blocks.map((b) => [b.depth, b.source])
+  }
+
+  it('leaves the quote marks out of formulas and diagrams', () => {
+    expect(found('a\n\n> $$\n> x\n> + y\n> $$\n\nb')).toEqual([[1, 'x\n+ y']])
+    expect(found('> > $$\n> > x > y\n> > $$')).toEqual([[2, 'x > y']])
+    expect(found('> $$ x $$')).toEqual([[1, 'x']])
+    expect(found('> $$ x\n> y $$')).toEqual([[1, 'x\ny']])
+    expect(found('> ```mermaid\n> flowchart LR\n>   A --> B\n>\n>   B --> C\n> ```')).toEqual([[1, 'flowchart LR\n  A --> B\n\n  B --> C']])
+    expect(found('>```mermaid\n>pie\n>```')).toEqual([[1, 'pie']])
+    expect(found('> $$\n> x\n\nb')).toEqual([])
+    expect(found('- $$\n  x\n  $$')).toEqual([])
+  })
+
+  it('draws them, and shows the source with the cursor inside', () => {
+    const view = mount('¦a\n\n> b\n>\n> $$\n> x\n> $$')
+    const drawn = view.dom.querySelector<HTMLElement>('.cm-md-block')!
+    expect(drawn.classList.contains('cm-md-block-quoted')).toBe(true)
+    expect(drawn.querySelector('math')).not.toBeNull()
+    drawn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    const { head } = view.state.selection.main
+    expect(view.state.sliceDoc(0, head)).toBe('a\n\n> b\n>\n> $$\n> x')
+    expect(view.dom.querySelector('.cm-md-block-editing math')).not.toBeNull()
+  })
+
+  it('stays in the quote while typing and inserting', () => {
+    const enter = (view: EditorView) => markdownKeys.some((k) => k.key === 'Enter' && k.run!(view))
+    const type = (marked: string) => {
+      const view = mount(marked)
+      enter(view)
+      const { head } = view.state.selection.main
+      const text = view.state.doc.toString()
+      view.destroy()
+      return `${text.slice(0, head)}¦${text.slice(head)}`
+    }
+    expect(type('> $$¦')).toBe('> $$\n> ¦\n> $$')
+    expect(type('> $$\n> x¦\n> $$')).toBe('> $$\n> x\n> ¦\n> $$')
+    expect(type('> ```mermaid\n> pie¦\n> ```')).toBe('> ```mermaid\n> pie\n> ¦\n> ```')
+    expect(run('> a\n> ¦', insertMath)).toBe('> a\n> \n> $$\n> ¦\n> $$')
+    expect(run('> a\n>\n> ¦', insertMath)).toBe('> a\n>\n> $$\n> ¦\n> $$')
+    expect(run('> a¦\n> b', insertDiagram)).toMatch(/^> a\n> \n> ```mermaid\n> flowchart LR\n> [\s\S]+¦\n> ```\n> \n> b$/)
+  })
+})

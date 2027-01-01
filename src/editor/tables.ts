@@ -3,6 +3,7 @@ import { syntaxTree } from '@codemirror/language'
 import { type EditorState, type Range, StateField, type Transaction } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { IterMode, type SyntaxNode } from '@lezer/common'
+import { t } from '../i18n'
 import { editorContext } from './context'
 import { drawMath, inlineSource } from './math'
 import { frontmatterEnd, linkTarget } from './structure'
@@ -92,7 +93,7 @@ export function renderInline(state: EditorState, node: SyntaxNode, out: Node) {
         const el = document.createElement('span')
         el.className = 'cm-md-link'
         el.dataset.url = target
-        el.title = `${target}\nCtrl + 点击打开`
+        el.title = t('link.title', { url: target })
         if (child.name === 'URL') el.textContent = raw
         else if (child.name === 'Autolink') el.textContent = raw.slice(1, -1)
         else renderInline(state, child, el)

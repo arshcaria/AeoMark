@@ -25,7 +25,26 @@ function clearForComposition(view: EditorView) {
   if (!view.state.selection.main.empty && !view.state.readOnly) replaceSelection(view, '', 'delete.selection.compose')
 }
 
-export const nativeInput = EditorView.domEventHandlers({
+/**
+ * The editor may move the text node with the cursor to another line that starts
+ * the same way. The browser then drops its cursor, but the editor believes that
+ * it is in place. What is typed next would end up in the wrong line.
+ */
+const cursorFollows = EditorView.updateListener.of(({ view, state, selectionSet, docChanged }) => {
+  const { main } = state.selection
+  if ((!selectionSet && !docChanged) || !main.empty || view.composing || !view.hasFocus) return
+  if (main.head < view.viewport.from || main.head > view.viewport.to) return
+  const selection = document.getSelection()
+  const node = selection?.focusNode
+  if (!selection || !node || !view.contentDOM.contains(node)) return
+  const line = state.doc.lineAt(main.head)
+  const shown = view.posAtDOM(node, selection.focusOffset)
+  if (shown >= line.from && shown <= line.to) return
+  const place = view.domAtPos(main.head)
+  selection.collapse(place.node, place.offset)
+})
+
+const handlers = EditorView.domEventHandlers({
   beforeinput(event, view) {
     if (event.isComposing || view.composing || view.state.readOnly) return false
     const { empty } = view.state.selection.main
@@ -52,3 +71,5 @@ export const nativeInput = EditorView.domEventHandlers({
     return false
   },
 })
+
+export const nativeInput = [cursorFollows, handlers]

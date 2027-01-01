@@ -14,6 +14,7 @@ import {
   WidgetType,
 } from '@codemirror/view'
 import { IterMode, type SyntaxNode } from '@lezer/common'
+import { t } from '../i18n'
 import { isOpenBlock } from './blocks'
 import { editorContext, refreshPreview } from './context'
 import { inlineSource, mathPeek, MathWidget } from './math'
@@ -94,7 +95,7 @@ class ImageWidget extends WidgetType {
     img.addEventListener('load', () => view.requestMeasure())
     img.addEventListener('error', () => {
       wrapper.classList.add('cm-md-image-missing')
-      wrapper.textContent = `图片无法加载：${this.alt || this.title || this.src}`
+      wrapper.textContent = t('image.missing', { name: this.alt || this.title || this.src })
       view.requestMeasure()
     })
     img.src = this.src
@@ -303,7 +304,7 @@ export function buildPreview(
   }
 
   function linkMark(url: string) {
-    return Decoration.mark({ class: 'cm-md-link', attributes: { title: `${url}\nCtrl + 点击打开` } })
+    return Decoration.mark({ class: 'cm-md-link', attributes: { title: t('link.title', { url }) } })
   }
 
   function decorateLink(node: SyntaxNode) {

@@ -5,6 +5,7 @@ import { showTooltip, type Tooltip, WidgetType } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
 import type { BlockContext, Element, Line, MarkdownConfig } from '@lezer/markdown'
 import temml from 'temml'
+import { t } from '../i18n'
 
 const DOLLAR = 36
 const isSpace = (code: number) => code < 0 || code === 32 || code === 9 || code === 10
@@ -101,19 +102,19 @@ export const blockMath: MarkdownConfig = {
   ],
 }
 
-/** The usual mistakes in Chinese, everything else as Temml puts it. */
+/** The usual mistakes in the user's language, everything else as Temml puts it. */
 function explain(message: string): string {
   const text = message.replace(/^.*?parse error:?\s*/i, '').replace(/\s+/g, ' ')
   const unknown = /(?:Undefined control sequence|Unsupported function name): ?(\\?[a-z@]+|\S)/i.exec(text)
-  if (unknown) return `不认识 ${unknown[1]}`
+  if (unknown) return t('math.unknown', { name: unknown[1]! })
   const environment = /No such environment: ?(\S+)/i.exec(text)
-  if (environment) return `不认识环境 ${environment[1]}`
+  if (environment) return t('math.unknownEnvironment', { name: environment[1]! })
   const extra = /Expected 'EOF', got '([^']+)'/i.exec(text)
-  if (extra) return `多了 ${extra[1]}`
+  if (extra) return t('math.extra', { name: extra[1]! })
   const missing = /expected '([^']+)'/i.exec(text)
-  if (missing) return `缺少 ${missing[1] === 'EOF' ? '结尾' : missing[1]}`
-  if (/Double superscript/i.test(text)) return '连续用了两个上标'
-  if (/Double subscript/i.test(text)) return '连续用了两个下标'
+  if (missing) return t('math.missing', { name: missing[1] === 'EOF' ? t('math.end') : missing[1]! })
+  if (/Double superscript/i.test(text)) return t('math.superscripts')
+  if (/Double subscript/i.test(text)) return t('math.subscripts')
   return text.slice(0, 160)
 }
 
@@ -123,7 +124,7 @@ export function drawMath(source: string, out: HTMLElement, display: boolean): st
   try {
     temml.render(source, target, { displayMode: display, throwOnError: true, trust: false })
   } catch (error) {
-    return `公式有语法错误：${explain(error instanceof Error ? error.message : String(error))}`
+    return t('math.wrong', { reason: explain(error instanceof Error ? error.message : String(error)) })
   }
   out.replaceChildren(...target.childNodes)
   return null

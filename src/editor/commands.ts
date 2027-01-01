@@ -3,6 +3,7 @@ import { syntaxTree } from '@codemirror/language'
 import { type ChangeSpec, EditorSelection, type EditorState, type Line, type StateCommand } from '@codemirror/state'
 import type { KeyBinding } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
+import { t } from '../i18n'
 import { linePrefix, type Marker } from './structure'
 import { readRow } from './tableModel'
 
@@ -149,6 +150,12 @@ export const toggleLines =
     return true
   }
 
+/** The quotes a line is in, written as they are continued below it. */
+const quotesOf = (line: Line) => {
+  const text = /^(?:\s{0,3}>\s?)*/.exec(line.text)![0]
+  return { text, next: text && `${text.trimEnd()} `, rest: line.text.slice(text.length).trim() }
+}
+
 function insertBlock(build: (before: string) => { text: string; cursor: number; select?: number }): StateCommand {
   return ({ state, dispatch }) => {
     let line = state.doc.lineAt(state.selection.main.head)
@@ -158,16 +165,19 @@ function insertBlock(build: (before: string) => { text: string; cursor: number; 
       if (!inTable(state, next)) break
       line = next
     }
-    const blank = !line.text.trim()
+    const quotes = quotesOf(line)
+    const blank = !quotes.rest
     const from = blank ? line.from : line.to
-    const previous = line.number > 1 ? state.doc.line(line.number - 1).text.trim() : ''
+    const previous = line.number > 1 ? quotesOf(state.doc.line(line.number - 1)).rest : ''
     const before = blank ? (previous ? '\n' : '') : '\n\n'
     const { text, cursor, select = 0 } = build(before)
-    const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).text.trim() : ''
+    const next = line.number < state.doc.lines ? quotesOf(state.doc.line(line.number + 1)).rest : ''
+    const quoted = (part: string) => (blank ? quotes.next : '') + part.replaceAll('\n', `\n${quotes.next}`)
+    const at = from + quoted((before + text).slice(0, cursor)).length
     dispatch(
       state.update({
-        changes: { from, to: blank ? line.to : from, insert: before + text + (next ? '\n' : '') },
-        selection: { anchor: from + cursor, head: from + cursor + select },
+        changes: { from, to: blank ? line.to : from, insert: quoted(before + text + (next ? '\n' : '')) },
+        selection: { anchor: at, head: at + select },
         scrollIntoView: true,
         userEvent: 'input.format',
       }),
@@ -177,9 +187,9 @@ function insertBlock(build: (before: string) => { text: string; cursor: number; 
 }
 
 export const insertTable = insertBlock((before) => ({
-  text: '| 列 1 | 列 2 | 列 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |',
+  text: `| ${[1, 2, 3].map((n) => `${t('table.column')} ${n}`).join(' | ')} |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |`,
   cursor: before.length + 2,
-  select: 3,
+  select: t('table.column').length + 2,
 }))
 
 export const insertCodeBlock = insertBlock((before) => ({
@@ -194,7 +204,7 @@ export const insertMath: StateCommand = (target) => {
   const { state, dispatch } = target
   const { from, to, empty } = state.selection.main
   const line = state.doc.lineAt(from)
-  if (empty && !line.text.trim()) return insertMathBlock(target)
+  if (empty && !quotesOf(line).rest) return insertMathBlock(target)
   if (to > line.to) return false
   dispatch(
     state.update({
@@ -207,17 +217,16 @@ export const insertMath: StateCommand = (target) => {
   return true
 }
 
-const DIAGRAM = 'flowchart LR\n  A[开始] --> B{条件}\n  B -->|是| C[结果一]\n  B -->|否| D[结果二]'
 export const insertDiagram = insertBlock((before) => ({
-  text: `\`\`\`mermaid\n${DIAGRAM}\n\`\`\``,
-  cursor: before.length + '```mermaid\n'.length + DIAGRAM.length,
+  text: `\`\`\`mermaid\n${t('diagram.sample')}\n\`\`\``,
+  cursor: before.length + '```mermaid\n'.length + t('diagram.sample').length,
 }))
 
 /** Typing $$ and Enter completes the formula block. */
 const closeMath: StateCommand = ({ state, dispatch }) => {
   const range = state.selection.main
   const line = state.doc.lineAt(range.head)
-  const indent = /^(\s*)\$\$$/.exec(line.text)?.[1]
+  const indent = /^(\s*(?:>\s?)*)\$\$$/.exec(line.text)?.[1]
   if (!range.empty || range.head !== line.to || indent === undefined) return false
   const node = enclosing(state, line.to, line.to, 'BlockMath')
   if (!node || node.getChildren('BlockMathMark').length !== 1 || state.doc.lineAt(node.from).number !== line.number) return false
@@ -273,6 +282,21 @@ const startTable: StateCommand = ({ state, dispatch }) => {
       scrollIntoView: true,
       userEvent: 'input.table',
     }),
+  )
+  return true
+}
+
+/** A new line of code in a quote belongs to the quote as well. */
+const continueQuotedCode: StateCommand = ({ state, dispatch }) => {
+  const range = state.selection.main
+  const line = state.doc.lineAt(range.from)
+  const quotes = quotesOf(line)
+  const node = quotes.text && range.from >= line.from + quotes.text.length && enclosing(state, range.from, range.to, 'FencedCode')
+  // Not behind the end of it.
+  if (!node || (node.getChildren('CodeMark').length > 1 && range.to > node.lastChild!.from)) return false
+  const indent = /^\s*/.exec(state.sliceDoc(line.from + quotes.text.length, range.from))![0]
+  dispatch(
+    state.update(state.replaceSelection(`\n${quotes.next}${indent}`), { scrollIntoView: true, userEvent: 'input' }),
   )
   return true
 }
@@ -373,6 +397,7 @@ export const markdownKeys: KeyBinding[] = [
   { key: 'Enter', run: startTable },
   { key: 'Enter', run: closeFence },
   { key: 'Enter', run: closeMath },
+  { key: 'Enter', run: continueQuotedCode },
   { key: 'Enter', run: continueMarkup },
   { key: 'Backspace', run: deletePrefix },
   { key: 'Tab', run: indent, shift: (target) => outdent(target) || true },

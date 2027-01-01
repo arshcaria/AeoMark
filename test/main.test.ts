@@ -37,7 +37,10 @@ it('starts with an empty document', () => {
   expect(document.title).toBe('未命名 - AeoMark')
   expect($('.cm-live .cm-placeholder')).not.toBeNull()
   expect($('#format').textContent).toBe('UTF-8 · LF')
-  expect(document.querySelectorAll('#menu button').length).toBe(24)
+  $('#menu-button').click()
+  expect(document.querySelectorAll('#menu button').length).toBe(15)
+  $('#menu-button').click()
+  expect($('#menu').hidden).toBe(true)
   expect(names()).toEqual(['未命名'])
 })
 
@@ -50,6 +53,25 @@ describe('tabs', () => {
     expect(names()).toEqual(['x/a.md', 'y/a.md'])
     expect(activeName()).toBe('y/a.md')
     expect(document.title).toBe('a.md - AeoMark')
+  })
+
+  it('a click on a tab reaches the tab, not the strip that moves the window', () => {
+    const tab = document.querySelector<HTMLElement>('.tab:not([aria-selected=true])')!
+    let hit: EventTarget | undefined
+    document.addEventListener('mousedown', (event) => (hit = event.composedPath()[0]), { once: true })
+    tab.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect(tab.isConnected).toBe(true)
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    expect(hit).toBe(tab)
+    expect(activeName()).toBe('x/a.md')
+    // The release got lost. Moving over the other tab must not change the order.
+    const strip = $('#tabs')
+    strip.setPointerCapture = () => {}
+    strip.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 50, buttons: 0 }))
+    expect(names()).toEqual(['x/a.md', 'y/a.md'])
+    document.querySelectorAll('.tab')[1]!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointerup'))
+    expect(activeName()).toBe('y/a.md')
   })
 
   it('keeps text, undo and the unsaved mark of each tab', async () => {

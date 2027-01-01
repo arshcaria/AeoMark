@@ -59,26 +59,26 @@ fn reopen_requested() -> bool {
 }
 
 #[tauri::command(async)]
-fn pick_open(window: WebviewWindow) -> Option<PathBuf> {
+fn pick_open(window: WebviewWindow, all_files: String) -> Option<PathBuf> {
     window
         .dialog()
         .file()
         .set_parent(&window)
         .add_filter("Markdown", MARKDOWN_EXTENSIONS)
-        .add_filter("所有文件", &["*"])
+        .add_filter(&all_files, &["*"])
         .blocking_pick_file()
         .and_then(|f| f.into_path().ok())
 }
 
 #[tauri::command(async)]
-fn pick_save(window: WebviewWindow, suggested: String) -> Option<PathBuf> {
+fn pick_save(window: WebviewWindow, suggested: String, all_files: String) -> Option<PathBuf> {
     let suggested = Path::new(&suggested);
     let mut dialog = window
         .dialog()
         .file()
         .set_parent(&window)
         .add_filter("Markdown", MARKDOWN_EXTENSIONS)
-        .add_filter("所有文件", &["*"]);
+        .add_filter(&all_files, &["*"]);
     if let Some(name) = suggested.file_name() {
         dialog = dialog.set_file_name(name.to_string_lossy());
     }
@@ -94,9 +94,15 @@ fn pick_save(window: WebviewWindow, suggested: String) -> Option<PathBuf> {
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     if !["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s)) {
-        return Err(format!("不支持打开这种链接：{url}"));
+        return Err(format!("@link|{url}"));
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Shows a file in the file manager.
+#[tauri::command(async)]
+fn reveal(app: AppHandle, path: PathBuf) -> Result<(), String> {
+    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -150,6 +156,7 @@ fn main() {
             reopen_requested,
             pick_open,
             pick_save,
+            reveal,
             open_external
         ])
         .run(tauri::generate_context!())

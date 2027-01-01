@@ -6,6 +6,8 @@ import { syntaxTree } from '@codemirror/language'
 import { type EditorState, type Extension, Prec, type Range, StateField, type Transaction } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from '@codemirror/view'
 import { IterMode, type SyntaxNode } from '@lezer/common'
+import { t } from '../i18n'
+import { onThemeChange } from '../settings'
 import { showZoom } from '../zoom'
 import { refreshPreview } from './context'
 import { drawDiagram, drawnBefore, type Drawing } from './diagram'
@@ -22,6 +24,8 @@ export interface Block {
   /** Where the cursor goes to edit it. */
   inside: number
   source: string
+  /** How many quotes it is in. */
+  depth: number
 }
 
 const SKIP = /^(Paragraph|CodeBlock|HTMLBlock|CommentBlock|ATXHeading\d|SetextHeading\d|LinkReference|Task|Table)$/
@@ -32,23 +36,31 @@ function readBlock(state: EditorState, node: SyntaxNode): Block | null {
   const first = doc.lineAt(node.from)
   const indent = state.sliceDoc(first.from, node.from)
   const [open, close] = node.getChildren(kind === 'math' ? 'BlockMathMark' : 'CodeMark')
-  // Behind a list or quote marker, or not closed yet.
-  if (!open || !close || indent.trim()) return null
+  // Behind a list marker, or not closed yet.
+  if (!open || !close || /[^\s>]/.test(indent)) return null
+  const depth = indent.split('>').length - 1
+  const unquoted = (text: string) => {
+    for (let i = 0; i < depth; i++) text = text.replace(/^ {0,3}>[ \t]?/, '')
+    return text
+  }
   const last = doc.lineAt(close.from)
   if (kind === 'math') {
-    const closesAlone = !doc.sliceString(last.from, close.from).trim()
+    const closesAlone = !unquoted(doc.sliceString(last.from, close.from)).trim()
     const inside = closesAlone && last.number > first.number + 1 ? doc.line(last.number - 1).to : closesAlone ? open.to : close.from
-    return { kind, from: first.from, to: last.to, inside, source: doc.sliceString(open.to, close.from).trim() }
+    const [start, ...rest] = doc.sliceString(open.to, close.from).split('\n')
+    const source = [start, ...rest.map(unquoted)].join('\n').trim()
+    return { kind, from: first.from, to: last.to, inside, source, depth }
   }
   const info = node.getChild('CodeInfo')
   if (!info || !/^mermaid$/i.test(state.sliceDoc(info.from, info.to).split(/\s/)[0]!)) return null
   const lines: string[] = []
+  const pad = unquoted(indent)
   for (let n = first.number + 1; n < last.number; n++) {
-    const { text } = doc.line(n)
-    lines.push(text.startsWith(indent) ? text.slice(indent.length) : text.trimStart())
+    const text = unquoted(doc.line(n).text)
+    lines.push(text.startsWith(pad) ? text.slice(pad.length) : text.trimStart())
   }
   const inside = last.number > first.number + 1 ? doc.line(last.number - 1).to : first.to
-  return { kind, from: first.from, to: last.to, inside, source: lines.join('\n') }
+  return { kind, from: first.from, to: last.to, inside, source: lines.join('\n'), depth }
 }
 
 function findBlocks(state: EditorState): Block[] {
@@ -80,12 +92,13 @@ class BlockWidget extends WidgetType {
     readonly source: string,
     /** Below the source instead of in place of it. */
     readonly editing: boolean,
+    readonly depth: number,
   ) {
     super()
   }
 
   override eq(other: BlockWidget) {
-    return other.kind === this.kind && other.source === this.source && other.editing === this.editing
+    return other.kind === this.kind && other.source === this.source && other.editing === this.editing && other.depth === this.depth
   }
 
   override get estimatedHeight() {
@@ -95,13 +108,17 @@ class BlockWidget extends WidgetType {
   override toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement('div') as unknown as BlockElement
     wrapper.className = `cm-md-block cm-md-block-${this.kind}${this.editing ? ' cm-md-block-editing' : ''}`
+    if (this.depth) {
+      wrapper.classList.add('cm-md-block-quoted')
+      wrapper.style.setProperty('--q', String(this.depth))
+    }
     const drawing = wrapper.appendChild(document.createElement('div'))
     drawing.className = 'cm-md-drawing'
     const problem = wrapper.appendChild(document.createElement('div'))
     problem.className = 'cm-md-problem'
     problem.hidden = true
     if (!this.editing) {
-      drawing.title = '点击编辑'
+      drawing.title = t('block.editHint')
       const tools = wrapper.appendChild(document.createElement('div'))
       tools.className = 'cm-md-block-tools'
       const button = (label: string, run: () => void) => {
@@ -115,9 +132,9 @@ class BlockWidget extends WidgetType {
         })
         el.addEventListener('click', run)
       }
-      button('编辑', () => edit(view, wrapper))
+      button(t('block.edit'), () => edit(view, wrapper))
       if (this.kind === 'mermaid') {
-        button('放大', () => {
+        button(t('block.zoom'), () => {
           const svg = drawing.querySelector('svg')
           if (svg) showZoom(svg)
         })
@@ -135,7 +152,7 @@ class BlockWidget extends WidgetType {
 
   /** Keeps the last good drawing while the source is being changed. */
   override updateDOM(dom: HTMLElement, view: EditorView, from: this): boolean {
-    if (from.kind !== this.kind || from.editing !== this.editing) return false
+    if (from.kind !== this.kind || from.editing !== this.editing || from.depth !== this.depth) return false
     const wrapper = dom as BlockElement
     wrapper.widget = this
     this.draw(wrapper, view)
@@ -156,7 +173,7 @@ class BlockWidget extends WidgetType {
       })
     }
     if (!this.source.trim()) {
-      drawing.textContent = this.kind === 'math' ? '空公式' : '空图表'
+      drawing.textContent = t(this.kind === 'math' ? 'block.emptyMath' : 'block.emptyDiagram')
       return finish(null)
     }
     if (this.kind === 'math') return finish(drawMath(this.source, drawing, true))
@@ -191,15 +208,13 @@ function edit(view: EditorView, wrapper: HTMLElement) {
 }
 
 /** Diagrams have the colours of the theme built in. */
-if (typeof matchMedia === 'function') {
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    for (const wrapper of document.querySelectorAll<BlockElement>('.cm-md-block-mermaid')) {
-      const dom = wrapper.closest<HTMLElement>('.cm-editor')
-      const view = dom && EditorView.findFromDOM(dom)
-      if (view) wrapper.widget.draw(wrapper, view)
-    }
-  })
-}
+onThemeChange(() => {
+  for (const wrapper of document.querySelectorAll<BlockElement>('.cm-md-block-mermaid')) {
+    const dom = wrapper.closest<HTMLElement>('.cm-editor')
+    const view = dom && EditorView.findFromDOM(dom)
+    if (view) wrapper.widget.draw(wrapper, view)
+  }
+})
 
 interface BlockState {
   blocks: Block[]
@@ -220,7 +235,7 @@ function openBlocks(state: EditorState, blocks: Block[]): number[] {
 function decorate(blocks: Block[], open: readonly number[]): DecorationSet {
   const ranges: Range<Decoration>[] = blocks.map((block) => {
     const editing = open.includes(block.from)
-    const widget = new BlockWidget(block.kind, block.source, editing)
+    const widget = new BlockWidget(block.kind, block.source, editing, block.depth)
     return editing
       ? Decoration.widget({ widget, side: 1, block: true }).range(block.to)
       : Decoration.replace({ widget, block: true }).range(block.from, block.to)

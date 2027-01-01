@@ -11,32 +11,42 @@
   </head>
   <body>
     <header id="titlebar" data-tauri-drag-region>
-      <div id="tabs" role="tablist" aria-label="打开的文档" data-tauri-drag-region></div>
-      <button id="new-tab" class="icon" type="button" title="新建（Ctrl+N）" aria-label="新建"></button>
-      <button id="all-tabs-button" class="icon" type="button" title="全部标签" aria-label="全部标签" aria-expanded="false" aria-controls="all-tabs" hidden></button>
+      <button id="file-button" class="icon" type="button" data-t-title="file.menu" data-t-label="file.menu" aria-haspopup="menu" aria-expanded="false" aria-controls="file-menu"></button>
+      <div id="tabs" role="tablist" data-t-label="tabs.open" data-tauri-drag-region></div>
+      <button id="new-tab" class="icon" type="button" data-t-title="tabs.new" data-t-label="tabs.new"></button>
+      <button id="all-tabs-button" class="icon" type="button" data-t-title="tabs.all" data-t-label="tabs.all" aria-expanded="false" aria-controls="all-tabs" hidden></button>
       <div class="grow" data-tauri-drag-region></div>
       <div id="window-buttons" hidden>
-        <button id="minimize" type="button" tabindex="-1" aria-label="最小化"></button>
-        <button id="maximize" type="button" tabindex="-1" aria-label="最大化"></button>
-        <button id="close" type="button" tabindex="-1" aria-label="关闭"></button>
+        <button id="minimize" type="button" tabindex="-1" data-t-label="window.minimize"></button>
+        <button id="maximize" type="button" tabindex="-1" data-t-label="window.maximize"></button>
+        <button id="close" type="button" tabindex="-1" data-t-label="window.close"></button>
       </div>
     </header>
     <div id="body">
-      <aside id="outline" aria-label="大纲" hidden>
-        <header>大纲 <button id="outline-close" class="icon" type="button" title="关闭大纲（Ctrl+Shift+1）" aria-label="关闭大纲"></button></header>
+      <aside id="outline" data-t-label="outline" hidden>
+        <header><span data-t="outline"></span><button id="outline-close" class="icon" type="button" data-t-title="outline.close" data-t-label="outline.close"></button></header>
         <nav id="outline-items"></nav>
       </aside>
-      <main id="editor"></main>
+      <main id="editor">
+        <div class="edge" data-t-title="width.edge"></div>
+        <div class="edge" data-t-title="width.edge"></div>
+        <div id="width-tip" hidden></div>
+      </main>
+      <section id="settings" data-t-label="settings" hidden></section>
     </div>
     <footer id="status">
-      <button id="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">菜单</button>
-      <button id="outline-button" type="button" aria-pressed="false" title="显示或隐藏大纲（Ctrl+Shift+1）">大纲</button>
+      <button id="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" data-t="edit.menu"></button>
+      <button id="outline-button" type="button" aria-pressed="false" data-t-title="outline.toggle" data-t="outline"></button>
       <span id="message" role="status"></span>
       <span id="count"></span>
+      <button id="width-button" type="button" data-t-title="width.title" aria-haspopup="dialog" aria-expanded="false" aria-controls="width-popup"></button>
       <span id="format"></span>
-      <button id="mode" type="button" title="切换源码模式（Ctrl+/）"></button>
+      <button id="mode" type="button" data-t-title="mode.toggle"></button>
     </footer>
     <div id="all-tabs" class="popup" hidden></div>
+    <div id="tab-menu" class="popup" role="menu" hidden></div>
+    <div id="file-menu" class="popup" role="menu" aria-labelledby="file-button" hidden></div>
+    <div id="width-popup" class="popup" role="dialog" data-t-label="width.title" hidden></div>
     <div id="menu" class="popup" role="menu" aria-labelledby="menu-button" hidden></div>
     <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-text">
       <h2 id="dialog-title"></h2>

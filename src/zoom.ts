@@ -1,8 +1,10 @@
+import { t } from './i18n'
+
 /** Shows a diagram in the whole window. Wheel to zoom, drag to move. */
 export function showZoom(svg: SVGElement) {
   const dialog = document.body.appendChild(document.createElement('dialog'))
   dialog.className = 'zoom'
-  dialog.setAttribute('aria-label', '放大查看图表')
+  dialog.setAttribute('aria-label', t('zoom.label'))
   const stage = dialog.appendChild(document.createElement('div'))
   stage.className = 'zoom-stage'
   const image = stage.appendChild(svg.cloneNode(true) as SVGElement)
@@ -34,12 +36,12 @@ export function showZoom(svg: SVGElement) {
     el.addEventListener('click', run)
     return el
   }
-  const close = button('关闭（Esc）', () => dialog.close())
+  const close = button(t('zoom.close'), () => dialog.close())
   bar.append(
-    button('缩小', () => zoomBy(0.8)),
+    button(t('zoom.out'), () => zoomBy(0.8)),
     size,
-    button('放大', () => zoomBy(1.25)),
-    button('适合窗口', () => {
+    button(t('zoom.in'), () => zoomBy(1.25)),
+    button(t('zoom.fit'), () => {
       scale = 1
       x = y = 0
       place()

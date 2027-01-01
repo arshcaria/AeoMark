@@ -1,5 +1,6 @@
 :root {
   --sans: MiSans, ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --serif: 'Noto Serif SC', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
   --mono: 'Maple Mono CN NOEMJ', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 
   color-scheme: light dark;
@@ -16,6 +17,15 @@
   --select: light-dark(#f6dfb6, #574626);
   --code-bg: light-dark(#f4f2ed, #26292d);
   --error: light-dark(#b3372b, #ef9488);
+}
+
+/* Chosen in the settings. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 * {
@@ -66,7 +76,7 @@ button {
   display: flex;
   align-items: flex-end;
   min-width: 0;
-  padding-left: 8px;
+  padding-left: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -194,6 +204,15 @@ svg.icon-shape {
 .icon[aria-expanded='true'] {
   background: light-dark(#dcd8cf, #2a2d31);
   color: var(--text);
+}
+
+#file-button {
+  margin-left: 8px;
+}
+
+#file-button svg {
+  width: 14px;
+  height: 12px;
 }
 
 #titlebar .grow {
@@ -356,6 +375,7 @@ svg.icon-shape {
 /* Editor */
 
 #editor {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -367,16 +387,16 @@ svg.icon-shape {
 }
 
 #editor .cm-scroller {
-  font-family: var(--sans);
-  font-size: 16px;
-  line-height: 1.75;
+  font-family: var(--body, var(--sans));
+  font-size: var(--size, 16px);
+  line-height: var(--leading, 1.75);
   overflow-y: scroll;
 }
 
 #editor .cm-content {
   flex: 1 1 0;
   width: 0;
-  max-width: 860px;
+  max-width: var(--page, 864px);
   margin: 0 auto;
   padding: 44px 48px 40vh;
   caret-color: var(--accent);
@@ -402,7 +422,7 @@ svg.icon-shape {
 
 #editor .cm-editor:not(.cm-live) .cm-content {
   font-family: var(--mono);
-  font-size: 15px;
+  font-size: 0.94em;
 }
 
 .cm-editor:not(.cm-live) .tok-heading {
@@ -578,6 +598,36 @@ svg.icon-shape {
   padding-right: 16px;
   text-indent: 0;
   background: var(--code-bg);
+}
+
+/* Inside a quote its lines stay visible on the left. Lengths are in the smaller size of the code. */
+#editor .cm-md-codeblock.cm-md-quote {
+  --quote-step: calc(1.15em / 0.88);
+  isolation: isolate;
+  padding-left: calc(var(--q) * var(--quote-step) + var(--l, 0) * var(--list-step) + 16px);
+  border-radius: 0;
+  background: repeating-linear-gradient(to right, var(--line) 0 3px, transparent 3px var(--quote-step)) no-repeat;
+  background-size: calc(var(--q) * var(--quote-step)) 100%;
+}
+
+.cm-md-codeblock.cm-md-quote::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 calc(var(--q) * var(--quote-step));
+  z-index: -1;
+  background: var(--code-bg);
+}
+
+.cm-md-codeblock-first.cm-md-quote::before {
+  border-radius: 8px 8px 0 0;
+}
+
+.cm-md-codeblock-last.cm-md-quote::before {
+  border-radius: 0 0 8px 8px;
+}
+
+.cm-md-codeblock-first.cm-md-codeblock-last.cm-md-quote::before {
+  border-radius: 8px;
 }
 
 #editor .cm-md-codeblock-first {
@@ -790,7 +840,7 @@ msup > mo.tml-prime {
   cursor: pointer;
 }
 
-.cm-md-block:not(.cm-md-block-editing):hover {
+.cm-md-block:not(.cm-md-block-editing, .cm-md-block-quoted):hover {
   background: var(--panel);
 }
 
@@ -849,6 +899,36 @@ msup > mo.tml-prime {
   border-top: 1px solid var(--line);
   font-size: 13px;
   color: var(--error);
+}
+
+/* In a quote the lines on the left go on, and the rest moves to the right. */
+.cm-md-block-quoted {
+  margin: 0;
+  padding: 0 0 0 calc(var(--q) * var(--quote-step));
+  border: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(to right, var(--line) 0 3px, transparent 3px var(--quote-step)) no-repeat;
+  background-size: calc(var(--q) * var(--quote-step)) 100%;
+}
+
+.cm-md-block-quoted .cm-md-drawing {
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.cm-md-block-quoted:not(.cm-md-block-editing):hover .cm-md-drawing {
+  background: var(--panel);
+}
+
+.cm-md-block-quoted.cm-md-block-editing > :not([hidden]) {
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0;
+}
+
+.cm-md-block-quoted.cm-md-block-editing > .cm-md-problem,
+.cm-md-block-quoted.cm-md-block-editing > .cm-md-drawing:has(+ [hidden]) {
+  border-radius: 0 0 9px 9px;
 }
 
 .cm-md-block-tools {
@@ -1079,7 +1159,16 @@ dialog.zoom[open] {
 }
 
 #format {
-  margin: 0 12px;
+  margin: 0 10px 0 6px;
+}
+
+.on-settings #outline,
+.on-settings #status > :not(#message) {
+  display: none;
+}
+
+.on-settings #status {
+  min-height: 30px;
 }
 
 #count {
@@ -1110,7 +1199,11 @@ dialog.zoom[open] {
   text-align: left;
 }
 
-.popup button:hover,
+.popup button:disabled {
+  opacity: 0.45;
+}
+
+.popup button:enabled:hover,
 .popup button:focus-visible {
   background: var(--panel);
   outline: none;
@@ -1136,6 +1229,10 @@ dialog.zoom[open] {
   margin: 5px 10px;
   border: 0;
   border-top: 1px solid var(--line);
+}
+
+#tab-menu {
+  width: 220px;
 }
 
 #all-tabs {
@@ -1170,6 +1267,327 @@ dialog.zoom[open] {
     border: 0;
     border-top: 1px solid var(--line);
   }
+}
+
+/* File menu */
+
+#file-menu {
+  top: 42px;
+  left: 8px;
+  display: grid;
+  grid-template-columns: 236px 300px;
+  max-height: calc(100vh - 84px);
+}
+
+#file-menu > div + div {
+  margin-left: 5px;
+  padding-left: 5px;
+  border-left: 1px solid var(--line);
+}
+
+#file-menu h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 6px 10px 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+#file-menu h3 button {
+  width: auto;
+  padding: 0 4px;
+}
+
+#file-menu p {
+  margin: 4px 10px;
+  color: var(--muted);
+}
+
+.recent {
+  position: relative;
+}
+
+.recent > button {
+  display: block;
+  padding-right: 34px;
+}
+
+.recent b,
+.recent small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+.recent small {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.recent .forget {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  opacity: 0;
+  color: var(--muted);
+}
+
+.recent:hover .forget,
+.recent .forget:focus-visible {
+  opacity: 1;
+}
+
+.recent .forget:enabled:hover {
+  background: var(--line);
+}
+
+@media (max-width: 620px) {
+  #file-menu {
+    grid-template-columns: 1fr;
+    width: min(320px, 90vw);
+    overflow-x: hidden;
+  }
+
+  #file-menu > div + div {
+    margin: 5px 0 0;
+    padding: 5px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Document width */
+
+.edge {
+  position: absolute;
+  bottom: 0;
+  z-index: 3;
+  width: 20px;
+  margin-left: -10px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.edge::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 9px;
+  border-left: 2px solid var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.edge:hover::after,
+.resizing .edge::after {
+  opacity: 0.75;
+}
+
+#width-tip {
+  position: absolute;
+  top: 14px;
+  z-index: 4;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#width-popup {
+  right: 12px;
+  bottom: 36px;
+  width: 292px;
+  padding: 14px 16px;
+}
+
+#width-popup p {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 10px;
+}
+
+#width-popup output {
+  font-variant-numeric: tabular-nums;
+}
+
+#width-popup input {
+  width: 100%;
+  margin: 0 0 10px;
+  accent-color: var(--accent);
+}
+
+#width-popup small {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+#width-popup .foot {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#width-popup .foot button {
+  width: auto;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+}
+
+.segments {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.segments button {
+  flex: 1;
+  justify-content: center;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.segments button + button {
+  border-left: 1px solid var(--line);
+}
+
+.segments button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.segments button:enabled[aria-pressed='true'] {
+  background: light-dark(#24313f, #e8a13a);
+  color: light-dark(#ffffff, #1d1f22);
+}
+
+/* Settings */
+
+#settings {
+  flex: 1;
+  min-width: 0;
+  overflow-y: scroll;
+}
+
+#settings .inner {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 34px 32px 80px;
+  font-size: 14px;
+}
+
+#settings h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  color: var(--strong);
+}
+
+#settings h2 {
+  margin: 30px 0 2px;
+  font-size: 15px;
+  color: var(--strong);
+}
+
+#settings .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  min-height: 54px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#settings .row > span {
+  flex: 1 1 230px;
+}
+
+#settings small {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+#settings select,
+#settings .plain {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+#settings .slide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#settings .slide input {
+  width: 150px;
+  accent-color: var(--accent);
+}
+
+#settings .slide output {
+  min-width: 4.6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#settings .switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: light-dark(#c9c5bc, #4a4f56);
+}
+
+#settings .switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: left 0.12s;
+}
+
+#settings .switch[aria-checked='true'] {
+  background: var(--accent);
+}
+
+#settings .switch[aria-checked='true']::after {
+  left: 19px;
 }
 
 /* Dialog */

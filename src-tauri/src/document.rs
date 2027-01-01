@@ -91,25 +91,26 @@ fn encode(text: &str, encoding: &str) -> Option<Vec<u8>> {
     })
 }
 
+/// Errors that start with "@" are codes, which src/i18n.ts translates.
 pub fn read(path: &Path) -> Result<Document, String> {
     let describe = |e: io::Error| match e.kind() {
-        io::ErrorKind::NotFound => "文件不存在。".to_string(),
-        io::ErrorKind::PermissionDenied => "没有权限读取这个文件。".to_string(),
+        io::ErrorKind::NotFound => "@not-found".to_string(),
+        io::ErrorKind::PermissionDenied => "@no-read-access".to_string(),
         _ => e.to_string(),
     };
     let meta = fs::metadata(path).map_err(describe)?;
     if !meta.is_file() {
-        return Err("这不是一个文件。".into());
+        return Err("@not-a-file".into());
     }
     if meta.len() > MAX_SIZE {
-        return Err("文件超过 64 MB，AeoMark 无法打开。".into());
+        return Err("@too-large".into());
     }
     let bytes = fs::read(path).map_err(describe)?;
     let (text, encoding) =
-        decode(&bytes).ok_or("这不是文本文件，或者使用了无法识别的编码。")?;
+        decode(&bytes).ok_or("@not-text")?;
     // Saving must be able to reproduce the original exactly.
     if encode(&text, encoding).as_deref() != Some(&bytes[..]) {
-        return Err("这个文件的编码无法无损保存，为避免损坏内容，没有打开。".into());
+        return Err("@lossy".into());
     }
     Ok(Document {
         path: path.to_path_buf(),
@@ -127,13 +128,13 @@ pub fn write(
 ) -> Result<String, SaveError> {
     let fail = |e: io::Error| {
         SaveError::Failed(match e.kind() {
-            io::ErrorKind::PermissionDenied => "没有写入权限，或者文件是只读的。".into(),
-            io::ErrorKind::NotFound => "目标文件夹不存在。".into(),
+            io::ErrorKind::PermissionDenied => "@no-write-access".into(),
+            io::ErrorKind::NotFound => "@no-folder".into(),
             _ => e.to_string(),
         })
     };
     let bytes = encode(text, encoding)
-        .ok_or_else(|| SaveError::Failed(format!("内容无法用 {encoding} 编码保存。")))?;
+        .ok_or_else(|| SaveError::Failed(format!("@encoding|{encoding}")))?;
 
     // Write through symlinks instead of replacing them.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -146,7 +147,7 @@ pub fn write(
         }
     }
     if exists && fs::metadata(&target).map_err(fail)?.permissions().readonly() {
-        return Err(SaveError::Failed("文件是只读的。".into()));
+        return Err(SaveError::Failed("@read-only".into()));
     }
 
     // A complete copy is on disk before the original is touched.
@@ -166,7 +167,7 @@ pub fn write(
             // the complete temporary copy if that is interrupted.
             if let Err(e) = write_in_place(&target, &bytes) {
                 return Err(SaveError::Failed(format!(
-                    "{e}。完整内容已保存在 {}",
+                    "@copy-kept|{e}|{}",
                     temp.display()
                 )));
             }

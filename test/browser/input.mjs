@@ -68,7 +68,7 @@ const TABLES = [
   '| a | b |\n| - | - |\n| 1 | 2 |',
   '| **粗** 字   | `a` b |\n|-----------|:-:|\n| 1 | 看[链接](u)吧 |\n|  | x\\|y *斜* |',
 ]
-const DRAWN = ['$$\nx^2\n$$', '```mermaid\nflowchart LR\n  A --> B\n```']
+const DRAWN = ['$$\nx^2\n$$', '```mermaid\nflowchart LR\n  A --> B\n```', '> 引\n>\n> $$\n> y^2\n> $$', '> ```mermaid\n> flowchart LR\n>   A --> B\n> ```']
 const BLOCKS = [
   ...TABLES, ...DRAWN, '质能 $E=mc^2$ 方程$a$',
   '段落文字**粗体**和*斜体*', '# 标题一', '- 一\n- 二\n  - 三', '1. 甲\n2. 乙', '- [ ] 任务\n- [x] 完成', '> 引用\n> 第二行',
