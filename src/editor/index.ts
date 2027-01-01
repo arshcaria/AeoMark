@@ -6,15 +6,17 @@ import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/sea
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { dropCursor, EditorView, keymap, placeholder } from '@codemirror/view'
 import { classHighlighter } from '@lezer/highlight'
+import { blocks } from './blocks'
 import { markdownKeys } from './commands'
 import { type EditorContext, editorContext } from './context'
 import { type LineEnding, lineEndings } from './lineEndings'
 import { livePreview } from './livePreview'
+import { blockMath, inlineMath } from './math'
 import { nativeInput } from './nativeInput'
 import { linePrefix } from './structure'
 import { tables } from './tableEditing'
 
-const preview = [livePreview, tables]
+const preview = [livePreview, tables, blocks]
 
 const contextSlot = new Compartment()
 const previewSlot = new Compartment()
@@ -61,7 +63,7 @@ export function createState(text: string, options: EditorOptions): EditorState {
         codeLanguages: languages,
         addKeymap: false,
         // Not part of GitHub Flavored Markdown.
-        extensions: { remove: ['Subscript', 'Superscript', 'Emoji'] },
+        extensions: [{ remove: ['Subscript', 'Superscript', 'Emoji'] }, inlineMath, blockMath],
       }),
       syntaxHighlighting(classHighlighter),
       search({ top: true }),

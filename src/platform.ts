@@ -1,5 +1,6 @@
 /** Everything that needs the desktop shell. In a plain browser most of it is unavailable. */
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
@@ -14,7 +15,10 @@ export type SaveError = { kind: 'conflict' } | { kind: 'failed'; message: string
 
 export const isDesktop = isTauri()
 
-export const startupFile = () => invoke<string | null>('startup_file')
+/** Files that were opened from outside since the last call. */
+export const takeFiles = () => invoke<string[]>('take_files')
+/** Whether to open the files of the last session again, as after an update. */
+export const reopenRequested = () => invoke<boolean>('reopen_requested')
 export const readDocument = (path: string) => invoke<OpenedFile>('read_document', { path })
 export const diskFingerprint = (path: string) => invoke<string | null>('disk_fingerprint', { path })
 export const pickOpen = () => invoke<string | null>('pick_open')
@@ -39,9 +43,26 @@ export function onCloseRequested(handler: () => void) {
   })
 }
 
-export function onFileDropped(handler: (path: string) => void) {
+/** Another AeoMark was started with a file, which belongs into this window. */
+export const onFilesWaiting = (handler: () => void) => void listen('files-waiting', handler)
+
+/** Connects the buttons that stand in for the ones of the system. */
+export function setupWindowButtons(draw: (button: HTMLElement, maximized: boolean) => void) {
+  const current = getCurrentWindow()
+  const maximize = document.getElementById('maximize')!
+  const update = async () => draw(maximize, await current.isMaximized())
+  document.getElementById('minimize')!.addEventListener('click', () => void current.minimize())
+  document.getElementById('close')!.addEventListener('click', () => void current.close())
+  maximize.addEventListener('click', () => void current.toggleMaximize())
+  // A native window on top of the button takes its mouse events.
+  void listen<boolean>('maximize-hover', ({ payload }) => maximize.classList.toggle('hover', payload))
+  void current.onResized(() => void update())
+  void update()
+}
+
+export function onFilesDropped(handler: (paths: string[]) => void) {
   void getCurrentWebview().onDragDropEvent(({ payload }) => {
-    if (payload.type === 'drop' && payload.paths[0]) handler(payload.paths[0])
+    if (payload.type === 'drop' && payload.paths.length) handler(payload.paths)
   })
 }
 

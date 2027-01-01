@@ -28,8 +28,8 @@ export interface LinePrefix {
 }
 
 const LEAF_BLOCKS =
-  /^(ATXHeading\d|SetextHeading\d|FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock|HorizontalRule|Table|LinkReference|Paragraph|Task)$/
-const CODE_BLOCKS = /^(FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock|Table)$/
+  /^(ATXHeading\d|SetextHeading\d|FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock|HorizontalRule|Table|LinkReference|Paragraph|Task|BlockMath)$/
+const CODE_BLOCKS = /^(FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock|Table|BlockMath)$/
 
 const spacesAt = (text: string, at: number) => /^[ \t]*/.exec(text.slice(at))![0].length
 

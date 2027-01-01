@@ -1,10 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod document;
+#[cfg(windows)]
+mod maximize_button;
 
 use document::{Document, SaveError};
 use std::path::{Path, PathBuf};
-use tauri::{webview::PageLoadEvent, AppHandle, WebviewWindow};
+use std::sync::Mutex;
+use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
@@ -32,14 +35,27 @@ fn disk_fingerprint(path: PathBuf) -> Option<String> {
     document::fingerprint_of(&path)
 }
 
-/// The file passed on the command line (double-click / "Open with").
+/// Files passed on the command line (double-click / "Open with") that the page
+/// has not opened yet.
+#[derive(Default)]
+struct Waiting(Mutex<Vec<PathBuf>>);
+
+impl Waiting {
+    fn add(&self, arguments: impl Iterator<Item = PathBuf>, directory: &Path) {
+        let files = arguments.map(|p| directory.join(p)).filter(|p| p.is_file());
+        self.0.lock().unwrap().extend(files.map(|p| std::path::absolute(&p).unwrap_or(p)));
+    }
+}
+
 #[tauri::command]
-fn startup_file() -> Option<PathBuf> {
-    std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
-        .map(|p| std::path::absolute(&p).unwrap_or(p))
+fn take_files(waiting: State<Waiting>) -> Vec<PathBuf> {
+    std::mem::take(&mut waiting.0.lock().unwrap())
+}
+
+/// Used by scripts/install.ps1 to bring back the tabs after an update.
+#[tauri::command]
+fn reopen_requested() -> bool {
+    std::env::args_os().any(|a| a == "--reopen")
 }
 
 #[tauri::command(async)]
@@ -84,7 +100,26 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let waiting = Waiting::default();
+    waiting.add(std::env::args_os().skip(1).map(PathBuf::from), &std::env::current_dir().unwrap_or_default());
+
+    let mut builder = tauri::Builder::default();
+    // Tests must not send their files to a window that the user has open.
+    if std::env::var_os("AEOMARK_SEPARATE").is_none() {
+        // Has to be the first plugin. Files opened later become tabs.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, directory| {
+            app.state::<Waiting>().add(arguments.into_iter().skip(1).map(PathBuf::from), Path::new(&directory));
+            let _ = app.emit("files-waiting", ());
+            if let Some(window) = app.get_webview_window("main") {
+                if window.is_minimized().unwrap_or(false) {
+                    let _ = window.unminimize();
+                }
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    builder
+        .manage(waiting)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -92,6 +127,13 @@ fn main() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
+        .setup(|app| {
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                maximize_button::attach(&window);
+            }
+            Ok(())
+        })
         // The window starts hidden so that it never flashes white in dark mode.
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Finished {
@@ -104,7 +146,8 @@ fn main() {
             read_document,
             write_document,
             disk_fingerprint,
-            startup_file,
+            take_files,
+            reopen_requested,
             pick_open,
             pick_save,
             open_external

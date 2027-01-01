@@ -187,6 +187,51 @@ export const insertCodeBlock = insertBlock((before) => ({
   cursor: before.length + 3,
 }))
 
+const insertMathBlock = insertBlock((before) => ({ text: '$$\n\n$$', cursor: before.length + 3 }))
+
+/** A formula block on an empty line, otherwise a formula within the text. */
+export const insertMath: StateCommand = (target) => {
+  const { state, dispatch } = target
+  const { from, to, empty } = state.selection.main
+  const line = state.doc.lineAt(from)
+  if (empty && !line.text.trim()) return insertMathBlock(target)
+  if (to > line.to) return false
+  dispatch(
+    state.update({
+      changes: [{ from, insert: '$' }, { from: to, insert: '$' }],
+      selection: { anchor: from + 1, head: to + 1 },
+      scrollIntoView: true,
+      userEvent: 'input.format',
+    }),
+  )
+  return true
+}
+
+const DIAGRAM = 'flowchart LR\n  A[开始] --> B{条件}\n  B -->|是| C[结果一]\n  B -->|否| D[结果二]'
+export const insertDiagram = insertBlock((before) => ({
+  text: `\`\`\`mermaid\n${DIAGRAM}\n\`\`\``,
+  cursor: before.length + '```mermaid\n'.length + DIAGRAM.length,
+}))
+
+/** Typing $$ and Enter completes the formula block. */
+const closeMath: StateCommand = ({ state, dispatch }) => {
+  const range = state.selection.main
+  const line = state.doc.lineAt(range.head)
+  const indent = /^(\s*)\$\$$/.exec(line.text)?.[1]
+  if (!range.empty || range.head !== line.to || indent === undefined) return false
+  const node = enclosing(state, line.to, line.to, 'BlockMath')
+  if (!node || node.getChildren('BlockMathMark').length !== 1 || state.doc.lineAt(node.from).number !== line.number) return false
+  dispatch(
+    state.update({
+      changes: { from: line.to, insert: `\n${indent}\n${indent}$$` },
+      selection: { anchor: line.to + 1 + indent.length },
+      scrollIntoView: true,
+      userEvent: 'input',
+    }),
+  )
+  return true
+}
+
 /** Typing ``` and Enter completes the code block. */
 const closeFence: StateCommand = ({ state, dispatch }) => {
   const range = state.selection.main
@@ -324,8 +369,10 @@ export const markdownKeys: KeyBinding[] = [
   { key: 'Mod-Shift-x', run: toggleLines('task') },
   { key: 'Mod-Shift-k', run: insertCodeBlock },
   { key: 'Mod-t', run: insertTable },
+  { key: 'Mod-Shift-m', run: insertMath },
   { key: 'Enter', run: startTable },
   { key: 'Enter', run: closeFence },
+  { key: 'Enter', run: closeMath },
   { key: 'Enter', run: continueMarkup },
   { key: 'Backspace', run: deletePrefix },
   { key: 'Tab', run: indent, shift: (target) => outdent(target) || true },

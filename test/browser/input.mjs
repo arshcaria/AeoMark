@@ -68,8 +68,9 @@ const TABLES = [
   '| a | b |\n| - | - |\n| 1 | 2 |',
   '| **粗** 字   | `a` b |\n|-----------|:-:|\n| 1 | 看[链接](u)吧 |\n|  | x\\|y *斜* |',
 ]
+const DRAWN = ['$$\nx^2\n$$', '```mermaid\nflowchart LR\n  A --> B\n```']
 const BLOCKS = [
-  ...TABLES,
+  ...TABLES, ...DRAWN, '质能 $E=mc^2$ 方程$a$',
   '段落文字**粗体**和*斜体*', '# 标题一', '- 一\n- 二\n  - 三', '1. 甲\n2. 乙', '- [ ] 任务\n- [x] 完成', '> 引用\n> 第二行',
   '```js\nlet a=1\n\nb()\n```', '---', '![图](x.png)', '[链接](http://a.b) 尾巴',
   '<div>html</div>', '标题\n===', 'a `b` \\* c',
@@ -277,7 +278,7 @@ async function runTab(index, until, results) {
     const got = await evaluate('aeomark.view.state.doc.toString()')
     const want = doc.slice(0, a) + (inCell ? text.replace(/\n+/g, '<br>') : text) + doc.slice(b)
     const noKey = action === 'text' || action === 'lines'
-    const onlyTables = a === 0 && b === doc.length && TABLES.includes(doc)
+    const onlyTables = a === 0 && b === doc.length && [...TABLES, ...DRAWN].includes(doc)
     const name = inCell ? `${action} in cell` : noKey && onlyTables ? 'no key over only a table' : action
     results.count[name] = (results.count[name] ?? 0) + 1
     const errors = await takeErrors()

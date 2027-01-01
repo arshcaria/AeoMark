@@ -14,7 +14,9 @@ import {
   WidgetType,
 } from '@codemirror/view'
 import { IterMode, type SyntaxNode } from '@lezer/common'
+import { isOpenBlock } from './blocks'
 import { editorContext, refreshPreview } from './context'
+import { inlineSource, mathPeek, MathWidget } from './math'
 import { childrenNamed, frontmatterEnd, headingLevel, type LinePrefix, linePrefix, linkTarget } from './structure'
 
 const BULLETS = ['•', '◦', '▪']
@@ -205,10 +207,10 @@ export function buildPreview(
       classes.push('cm-md-heading', `cm-md-h${level}`)
       const head = state.selection.main.head
       if (head >= line.from && head <= line.to) attributes['data-level'] = `H${level}`
-    } else if (block && /^(FencedCode|CodeBlock)$/.test(block.name)) {
+    } else if (block && /^(FencedCode|CodeBlock|BlockMath)$/.test(block.name)) {
       classes.push('cm-md-codeblock')
       if (doc.lineAt(block.from).number === number) classes.push('cm-md-codeblock-first')
-      if (doc.lineAt(block.to).number === number) classes.push('cm-md-codeblock-last')
+      if (doc.lineAt(block.to).number === number && !isOpenBlock(state, line.from)) classes.push('cm-md-codeblock-last')
     } else if (block && /^(HTMLBlock|CommentBlock|ProcessingInstructionBlock)$/.test(block.name)) {
       classes.push('cm-md-htmlblock')
     } else if (block?.name === 'Table') {
@@ -282,6 +284,12 @@ export function buildPreview(
           case 'Comment':
             out.push(marks.html.range(ref.from, ref.to))
             return
+          case 'InlineMath':
+            decorateMath(ref.node)
+            return false
+          case 'BlockMath':
+            for (const mark of childrenNamed(ref.node, 'BlockMathMark')) out.push(marks.syntax.range(mark.from, mark.to))
+            return false
           case 'FencedCode':
             decorateFence(ref.node)
             return false
@@ -333,6 +341,16 @@ export function buildPreview(
       out.push(Decoration.replace({ widget }).range(node.from, node.to))
     }
     return false
+  }
+
+  function decorateMath(node: SyntaxNode) {
+    if (cursorTouches(state, node.from, node.to)) {
+      out.push(marks.code.range(node.from, node.to))
+      for (const mark of childrenNamed(node, 'InlineMathMark')) out.push(marks.syntax.range(mark.from, mark.to))
+    } else {
+      const { source, display } = inlineSource(state, node)
+      out.push(Decoration.replace({ widget: new MathWidget(source, display) }).range(node.from, node.to))
+    }
   }
 
   function decorateFence(node: SyntaxNode) {
@@ -483,6 +501,7 @@ const home = (extend: boolean) => (view: EditorView) => {
 
 export const livePreview: Extension = [
   previewPlugin,
+  mathPeek,
   skipHiddenPrefix,
   Prec.high(keymap.of([{ key: 'Home', run: home(false), shift: home(true) }])),
   EditorView.editorAttributes.of({ class: 'cm-live' }),

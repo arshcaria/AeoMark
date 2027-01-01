@@ -17,8 +17,10 @@ import {
   type TransactionSpec,
 } from '@codemirror/state'
 import { Decoration, EditorView, keymap, runScopeHandlers, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { drawnBlockAt } from './blocks'
 import { editorContext } from './context'
 import { previewPlugin } from './livePreview'
+import { inlineMath, mathPeek } from './math'
 import { nativeInput, startsComposing } from './nativeInput'
 import {
   addColumn,
@@ -51,12 +53,12 @@ const mirrored = Annotation.define<boolean>()
 const inlineMarkdown = markdown({
   base: markdownLanguage,
   addKeymap: false,
-  extensions: {
+  extensions: [{
     remove: [
       'Subscript', 'Superscript', 'Emoji', 'LinkReference', 'IndentedCode', 'FencedCode', 'Blockquote', 'HorizontalRule',
       'BulletList', 'OrderedList', 'ATXHeading', 'HTMLBlock', 'SetextHeading', 'Table', 'TaskList',
     ],
-  },
+  }, inlineMath],
 })
 
 /** A line break or a bare "|" would end the cell. */
@@ -103,7 +105,7 @@ function atEdgeLine(view: EditorView, forward: boolean) {
 }
 
 // Shortcuts of the main editor that also make sense for the text of a cell.
-const SHARED_KEYS = /^(b|i|k|z|y|f|g|t|`|~)$/i
+const SHARED_KEYS = /^(b|i|k|z|y|f|g|t|m|`|~)$/i
 // Shortcuts the cell editor handles by itself.
 const OWN_KEYS = /^(a|c|v|x|insert|arrow.*|home|end|backspace|delete|enter|control|shift|alt|meta)$/i
 
@@ -293,6 +295,7 @@ class TableEditing {
           keymap.of([...this.keys(), ...defaultKeymap]),
           inlineMarkdown,
           previewPlugin,
+          mathPeek,
           keepInCell,
           showMatch,
           EditorView.lineWrapping,
@@ -769,26 +772,31 @@ const composing = EditorView.domEventHandlers({
   },
 })
 
+const drawnAround = (state: EditorState, pos: number): Span | null => tableAround(state, pos) ?? drawnBlockAt(state, pos)
+
 /**
- * A selection contains a table completely or not at all, unless it is within
- * one cell. It also never starts or ends right at the edge of a table that it
- * does not contain, because text cannot be put there.
+ * A selection contains a table, drawn formula or diagram completely or not at
+ * all, unless it is within one cell. It also never starts or ends right at the
+ * edge of one that it does not contain, because text cannot be put there.
  */
 const selectWholeTables = EditorState.transactionFilter.of((tr) => {
   const range = tr.newSelection.main
   if (!tr.selection || tr.docChanged || range.empty || !tr.isUserEvent('select')) return tr
   const state = tr.startState
   if (sameCell(state, range.anchor, range.head)) return tr
+  // A search result inside a formula or diagram, which opens it.
+  const block = drawnBlockAt(state, range.anchor)
+  if (block && block === drawnBlockAt(state, range.head)) return tr
   const down = range.head > state.selection.main.head
   let { anchor, head } = range
 
-  const atAnchor = tableAround(state, range.anchor)
+  const atAnchor = drawnAround(state, range.anchor)
   if (atAnchor) {
     if (anchor === atAnchor.to && head > anchor) anchor++
     else if (anchor === atAnchor.from && head < anchor) anchor--
     else anchor = anchor <= head ? atAnchor.from : atAnchor.to
   }
-  const atHead = tableAround(state, range.head)
+  const atHead = drawnAround(state, range.head)
   if (atHead) {
     if (range.anchor > atHead.to) head = !down || head === atHead.from ? atHead.from : atHead.to + 1
     else if (range.anchor < atHead.from) head = down || head === atHead.to ? atHead.to : atHead.from - 1

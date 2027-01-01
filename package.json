@@ -1,7 +1,7 @@
 {
   "name": "aeomark",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -22,7 +22,9 @@
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.3",
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "mermaid": "^13.0.0",
+    "temml": "^0.14.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

@@ -4,6 +4,7 @@ import { type EditorState, type Range, StateField, type Transaction } from '@cod
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { IterMode, type SyntaxNode } from '@lezer/common'
 import { editorContext } from './context'
+import { drawMath, inlineSource } from './math'
 import { frontmatterEnd, linkTarget } from './structure'
 import { type CellPosition, cellContent, readAlign, readTable, type Span, type Table } from './tableModel'
 
@@ -12,7 +13,7 @@ export interface TableBlock extends Span {
 }
 
 // Blocks that cannot contain a table, so there is no need to look inside.
-const SKIP = /^(Paragraph|FencedCode|CodeBlock|HTMLBlock|CommentBlock|ATXHeading\d|SetextHeading\d|LinkReference|Task)$/
+const SKIP = /^(Paragraph|FencedCode|CodeBlock|HTMLBlock|CommentBlock|ATXHeading\d|SetextHeading\d|LinkReference|Task|BlockMath)$/
 
 function findTables(state: EditorState): TableBlock[] {
   const tables: TableBlock[] = []
@@ -61,6 +62,19 @@ export function renderInline(state: EditorState, node: SyntaxNode, out: Node) {
       case 'InlineCode': {
         const el = document.createElement('code')
         el.textContent = raw.replace(/^`+|`+$/g, '').replace(/\\\|/g, '|').trim()
+        out.appendChild(el)
+        break
+      }
+      case 'InlineMath': {
+        const el = document.createElement('span')
+        el.className = 'cm-md-math'
+        const { source, display } = inlineSource(state, child)
+        const problem = drawMath(source.replace(/\\\|/g, '|'), el, display)
+        if (problem) {
+          el.classList.add('cm-md-math-wrong')
+          el.textContent = source
+          el.title = problem
+        }
         out.appendChild(el)
         break
       }

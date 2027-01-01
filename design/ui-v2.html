@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeoMark 第二版界面设计稿</title>
+<link rel="icon" href="data:,">
+<style>
+/* 颜色和字体与现有的 src/style.css 相同 */
+:root {
+  --sans: MiSans, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --mono: "Maple Mono CN NOEMJ", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color-scheme: light dark;
+  --bg: light-dark(#fdfcfa, #1d1f22);
+  --panel: light-dark(#f4f2ed, #26292d);
+  --strip: light-dark(#ebe8e1, #151719);
+  --raised: light-dark(#ffffff, #2c3035);
+  --line: light-dark(#e2dfd8, #3a3e44);
+  --text: light-dark(#2a2d31, #d9d8d4);
+  --strong: light-dark(#14171a, #f2f0ea);
+  --muted: light-dark(#6d7076, #969a9f);
+  --accent: light-dark(#a35f00, #e8a13a);
+  --link: light-dark(#1b5fa8, #7fb4ec);
+  --code-bg: light-dark(#f4f2ed, #26292d);
+  --error: light-dark(#b3372b, #ef9488);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; font-family: var(--sans); color: var(--text); background: light-dark(#cfd3d6, #0b0c0d); overflow: hidden; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- 设计稿控制条，不属于产品 ---- */
+.review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 10px 18px; font-size: 13px; color: light-dark(#33383c, #b9bdc1); }
+.review b { font-weight: 600; }
+.review div { display: flex; flex-wrap: wrap; white-space: nowrap; align-items: center; gap: 6px; }
+.review button { padding: 3px 10px; border: 1px solid light-dark(#a9afb4, #3b4045); border-radius: 5px; background: none; white-space: nowrap; }
+.review button:hover { border-color: currentColor; }
+.review button[aria-pressed="true"] { background: light-dark(#33383c, #d5d8da); border-color: transparent; color: light-dark(#fff, #111); }
+
+/* ---- 窗口 ---- */
+.win { container: win / size; position: relative; flex: 1; min-height: 0; width: min(1180px, calc(100vw - 32px)); margin: 0 auto 18px; display: flex; flex-direction: column; background: var(--bg); border-radius: 9px; overflow: hidden; box-shadow: 0 14px 44px rgb(0 0 0 / .28), 0 0 0 1px light-dark(rgb(0 0 0 / .14), #34383d); }
+.native { display: none; align-items: center; height: 32px; background: light-dark(#f3f3f3, #202020); font-size: 12px; }
+.native span { flex: 1; padding-left: 12px; }
+.strip { display: flex; align-items: flex-end; height: 40px; background: var(--strip); user-select: none; }
+.tabs { display: flex; align-items: flex-end; min-width: 0; padding-left: 8px; overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; flex: 0 1 auto; width: 200px; min-width: 112px; display: flex; align-items: center; height: 34px; padding: 0 6px 0 13px; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--muted); cursor: default; }
+.tab + .tab::before { content: ""; position: absolute; left: 0; top: 9px; height: 16px; border-left: 1px solid light-dark(#d2cec5, #33373c); }
+.tab:hover { color: var(--text); background: light-dark(#f2efe9, #1f2225); }
+.tab[aria-selected="true"] { background: var(--bg); color: var(--strong); }
+.tab[aria-selected="true"]::before, .tab[aria-selected="true"] + .tab::before, .tab:hover::before, .tab:hover + .tab::before { display: none; }
+.tab .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .name small { font-size: inherit; color: var(--muted); }
+.tab.drop { box-shadow: inset 2px 0 var(--accent); }
+.x { position: relative; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; opacity: 0; }
+.tab:hover .x, .tab[aria-selected="true"] .x, .tab.dirty .x, .x:focus-visible { opacity: 1; }
+.x:hover { background: var(--line); }
+.x svg { position: absolute; inset: 7px; width: 10px; height: 10px; }
+.tab.dirty:not(:hover) .x svg { display: none; }
+.tab.dirty:not(:hover) .x::after { content: ""; position: absolute; inset: 8.5px; border-radius: 50%; background: var(--accent); }
+.icon { flex: none; display: grid; place-items: center; width: 30px; height: 28px; margin: 0 0 4px 3px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.icon:hover, .icon[aria-expanded="true"] { background: light-dark(#dcd8cf, #2a2d31); color: var(--text); }
+.grow { flex: 1; min-width: 24px; }
+.controls { display: flex; align-self: stretch; }
+.controls i { display: grid; place-items: center; width: 44px; height: 100%; }
+.controls i:hover { background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .08)); }
+.controls i:last-child:hover { background: #c42b1c; color: #fff; }
+svg.g { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.1; }
+.win.below .native { display: flex; }
+.win.below .strip { height: 36px; }
+.win.below .strip .controls { display: none; }
+.win.below.one .strip { display: none; }
+
+/* ---- 正文区 ---- */
+.body { position: relative; flex: 1; min-height: 0; display: flex; }
+.scroll { flex: 1; min-width: 0; overflow-y: scroll; font-size: 16px; line-height: 1.75; }
+.page { max-width: 860px; margin: 0 auto; padding: 44px 48px 40vh; outline: none; }
+.page p { margin: 0 0 1.75em; outline: none; }
+.page h1, .page h2, .page h3 { margin: 0; color: var(--strong); font-weight: 700; line-height: 1.35; outline: none; }
+.page h1 { font-size: 1.9em; padding: .5em 0 .7em; }
+.page h2 { font-size: 1.5em; padding: .8em 0 .6em; }
+.page h3 { font-size: 1.25em; padding: .6em 0 .5em; }
+.page ul { margin: 0 0 1.75em; padding-left: 1.7em; outline: none; }
+.page table { border-collapse: collapse; margin: 0 0 1.75em; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.page th, .page td { min-width: 4.5em; padding: .35em .9em; border: 1px solid var(--line); text-align: right; }
+.page th { background: var(--panel); color: var(--strong); font-weight: 600; }
+.source { margin: 0; font: 15px/1.75 var(--mono); white-space: pre-wrap; outline: none; }
+
+/* ---- 大纲 ---- */
+.outline { flex: none; width: 232px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); font-size: 13px; }
+.outline header { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 6px 18px; color: var(--muted); }
+.outline header .icon { margin: 0; width: 26px; height: 26px; }
+.outline nav { flex: 1; overflow-y: auto; padding: 0 8px 20px; }
+.item { position: relative; display: flex; align-items: center; padding-left: calc((var(--d) - 1) * 14px); border-radius: 5px; }
+.item:hover { background: var(--panel); }
+.item button { border: 0; background: none; padding: 0; }
+.fold { flex: none; width: 20px; height: 28px; color: var(--muted); opacity: 0; }
+.outline:hover .fold, .fold[aria-expanded="false"], .fold:focus-visible { opacity: 1; }
+.fold svg { width: 8px; height: 8px; transform: rotate(90deg); }
+.fold[aria-expanded="false"] svg { transform: none; }
+.item .go { flex: 1; min-width: 0; height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.item.top .go { font-weight: 600; }
+.item.now { color: var(--accent); }
+.item.now::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); }
+.empty { margin: 4px 10px; line-height: 1.7; color: var(--muted); }
+@container win (max-width: 760px) {
+  .outline { position: absolute; inset: 0 auto 0 0; z-index: 6; box-shadow: 8px 0 28px rgb(0 0 0 / .16); }
+  .page { padding-inline: 28px; }
+}
+
+/* ---- 公式和图表 ---- */
+math { font-family: "Cambria Math", math; font-size: 1.12em; }
+.im { padding: 1px 2px; border-radius: 4px; cursor: text; }
+.im:hover { background: var(--panel); }
+.im.editing { position: relative; padding: 2px 4px; font: .88em/1.7 var(--mono); background: var(--code-bg); }
+.im .src { outline: none; }
+.im .d, .fence { color: var(--muted); }
+.peek { position: absolute; left: 0; top: calc(100% + 6px); z-index: 4; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); box-shadow: 0 4px 16px rgb(0 0 0 / .12); font: 18px/1.4 var(--sans); white-space: nowrap; }
+.block { position: relative; margin: 0 -12px 1.75em; padding: 10px 12px; border-radius: 8px; }
+.block:not(.editing):hover { background: var(--panel); }
+.block .view { display: flex; justify-content: center; min-height: 64px; align-items: center; cursor: pointer; overflow: auto hidden; }
+.block[data-kind="math"] .view { padding-block: 10px; }
+.block .view svg { max-width: 100%; height: auto; }
+.block math { font-size: 1.25em; }
+.tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); font-size: 12px; line-height: 1.5; opacity: 0; }
+.block:hover .tools, .tools:focus-within { opacity: 1; }
+.tools button { padding: 2px 8px; border: 0; border-radius: 5px; background: none; color: var(--muted); }
+.tools button:hover { background: var(--panel); color: var(--text); }
+.edit { display: none; font: 14px/1.6 var(--mono); background: var(--code-bg); border-radius: 8px 8px 0 0; padding: 10px 16px; }
+.edit textarea { display: block; width: 100%; padding: 0; border: 0; outline: 0; resize: none; background: none; color: var(--text); caret-color: var(--accent); font: inherit; field-sizing: content; }
+.editing .edit { display: block; }
+.editing .tools { display: none; }
+.block.editing { padding: 0; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); }
+.block.editing .view { padding: 16px; cursor: default; }
+.problem { display: none; align-items: baseline; gap: 10px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--error); }
+.bad .problem { display: flex; }
+.bad .view { opacity: .38; }
+.flow rect, .flow polygon { fill: var(--raised); stroke: light-dark(#a9a498, #5d636b); stroke-width: 1.2; }
+.flow polygon { fill: light-dark(#fbf1df, #3a3122); stroke: var(--accent); }
+.flow path { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.flow marker path { fill: var(--muted); stroke: none; }
+.flow text { font: 14px var(--sans); fill: var(--text); text-anchor: middle; dominant-baseline: central; }
+.flow .lab { font-size: 12.5px; fill: var(--muted); stroke: var(--bg); stroke-width: 5px; paint-order: stroke; }
+
+/* ---- 放大查看 ---- */
+.zoom { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); }
+.zoom .stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; cursor: grab; touch-action: none; }
+.zoom .stage svg { width: 78cqw; height: auto; }
+.zoom .bar { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.zoom .bar button { padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--text); }
+.zoom .bar button:hover { border-color: var(--muted); }
+.zoom .bar output { min-width: 4em; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---- 状态栏、菜单、对话框 ---- */
+.status { display: flex; align-items: center; gap: 4px; padding: 2px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; user-select: none; }
+.status button { padding: 3px 8px; border: 0; border-radius: 5px; background: none; }
+.status button:hover, .status button[aria-expanded="true"] { background: var(--panel); color: var(--text); }
+.status button[aria-pressed="true"] { color: var(--accent); }
+.status .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; }
+.status .num { margin-right: 12px; font-variant-numeric: tabular-nums; }
+.pop { position: absolute; z-index: 10; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); font-size: 13px; overflow-y: auto; }
+.pop button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 5px 10px; border: 0; border-radius: 5px; background: none; text-align: left; }
+.pop button:hover, .pop button:focus-visible { background: var(--panel); outline: none; }
+.pop kbd { font: inherit; color: var(--muted); white-space: nowrap; }
+.pop hr { margin: 5px 10px; border: 0; border-top: 1px solid var(--line); }
+.pop .new { color: var(--accent); }
+#menu { left: 10px; bottom: 36px; display: grid; grid-template-columns: 236px 236px; max-height: calc(100% - 50px); }
+#menu > div + div { margin-left: 5px; padding-left: 5px; border-left: 1px solid var(--line); }
+@container win (max-width: 560px) { #menu { grid-template-columns: 236px; } #menu > div + div { margin: 5px 0 0; padding: 5px 0 0; border: 0; border-top: 1px solid var(--line); } }
+#all { top: 42px; width: 290px; max-height: 60%; }
+#all button[aria-current] { color: var(--accent); }
+.shade { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgb(0 0 0 / .28); }
+.ask { width: min(420px, calc(100% - 40px)); padding: 22px 24px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: 0 16px 48px rgb(0 0 0 / .28); }
+.ask h2 { margin: 0 0 8px; font-size: 16px; color: var(--strong); }
+.ask p { margin: 0 0 20px; font-size: 14px; line-height: 1.6; }
+.ask div { display: flex; justify-content: flex-end; gap: 8px; }
+.ask button { padding: 6px 16px; border: 1px solid var(--line); border-radius: 6px; background: none; font-size: 13px; }
+.ask .primary { border-color: transparent; background: light-dark(#24313f, #e8a13a); color: light-dark(#fff, #1d1f22); }
+</style>
+</head>
+<body>
+
+<div class="review" aria-label="设计稿控制">
+  <b>设计稿控制</b>
+  <div>标签位置 <button data-place="title">标题栏里</button><button data-place="below">标题栏下面</button></div>
+  <div>外观 <button data-theme-set="light">浅色</button><button data-theme-set="dark">深色</button></div>
+  <div>看状态
+    <button data-show="inline">行内公式编辑</button>
+    <button data-show="math">公式块编辑</button>
+    <button data-show="flow">图表编辑</button>
+    <button data-show="bad">图表写错</button>
+    <button data-show="zoom">图表放大</button>
+    <button data-show="many">标签很多</button>
+    <button data-show="reset">还原</button>
+  </div>
+</div>
+
+<div class="win" id="win">
+  <div class="native"><span id="native-title"></span><div class="controls"></div></div>
+  <div class="strip">
+    <div class="tabs" id="tabs" role="tablist" aria-label="打开的文档"></div>
+    <button class="icon" id="add" title="新建（Ctrl+N）" aria-label="新建"><svg class="g" viewBox="0 0 10 10"><path d="M5 0v10M0 5h10"/></svg></button>
+    <button class="icon" id="more" title="全部标签" aria-label="全部标签" aria-expanded="false" hidden><svg class="g" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4"/></svg></button>
+    <div class="grow"></div>
+    <div class="controls"></div>
+  </div>
+
+  <div class="body">
+    <aside class="outline" id="outline" aria-label="大纲">
+      <header>大纲 <button class="icon" id="outline-close" title="关闭大纲（Ctrl+Shift+1）" aria-label="关闭大纲"><svg class="g" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9"/></svg></button></header>
+      <nav id="toc"></nav>
+    </aside>
+    <div class="scroll" id="scroll"><div class="page" id="page"></div></div>
+  </div>
+
+  <footer class="status">
+    <button id="menu-button" aria-haspopup="menu" aria-expanded="false">菜单</button>
+    <button id="outline-button" title="显示或隐藏大纲（Ctrl+Shift+1）">大纲</button>
+    <span class="msg" id="msg" role="status"></span>
+    <span class="num" id="count"></span>
+    <span class="num">UTF-8 · LF</span>
+    <button id="mode" title="切换源码模式（Ctrl+/）">即时渲染</button>
+  </footer>
+
+  <div class="pop" id="all" hidden></div>
+  <div class="pop" id="menu" role="menu" hidden></div>
+  <div class="zoom" id="zoom" hidden>
+    <div class="stage"></div>
+    <div class="bar"><button data-z="0.8">缩小</button><output>100%</output><button data-z="1.25">放大</button><button data-z="0">适合窗口</button><button data-z="x">关闭（Esc）</button></div>
+  </div>
+  <div class="shade" id="shade" hidden><div class="ask" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+    <h2 id="ask-title">保存更改吗？</h2><p id="ask-text"></p>
+    <div><button data-a="cancel">取消</button><button data-a="drop">不保存</button><button data-a="save" class="primary">保存</button></div>
+  </div></div>
+</div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s)
+const $$ = (s, el = document) => [...el.querySelectorAll(s)]
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+
+// ---- 示例文档 ------------------------------------------------------------
+const alpha = '<math><mi>α</mi><mo>=</mo><mfrac><mn>2</mn><mrow><mi>N</mi><mo>+</mo><mn>1</mn></mrow></mfrac></math>'
+const sum = `<math display="block"><msub><mi mathvariant="normal">EMA</mi><mi>t</mi></msub><mo>=</mo><mi>α</mi><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mi>∞</mi></munderover><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo></mrow><mi>i</mi></msup><msub><mi>p</mi><mrow><mi>t</mi><mo>−</mo><mi>i</mi></mrow></msub></math>`
+const SUM = '\\mathrm{EMA}_t = \\alpha \\sum_{i=0}^{\\infty} (1-\\alpha)^i \\, p_{t-i}'
+const FLOW = 'flowchart LR\n  A[读取价格] --> B[计算两条均线]\n  B --> C{快线上穿慢线}\n  C -->|是| D[发出信号]\n  C -->|否| E[继续等待]'
+const inline = (src, math) => `<span class="im" data-src="${esc(src)}" contenteditable="false">${math}</span>`
+const block = (kind, src, open, close) => `<div class="block" data-kind="${kind}"><div class="edit"><div class="fence">${open}</div><textarea rows="1" spellcheck="false" aria-label="源码">${esc(src)}</textarea><div class="fence">${close}</div></div><div class="view" title="点击编辑"></div><div class="problem"></div><div class="tools"><button data-t="edit">编辑</button>${kind === 'flow' ? '<button data-t="zoom">放大</button>' : ''}</div></div>`
+const P = (html) => `<p contenteditable="true" spellcheck="false">${html}</p>`
+
+const DOCS = {
+  ema: {
+    name: '指数移动平均.md',
+    html: `<h1>指数移动平均</h1>${P(`指数移动平均（EMA）给越近的价格越高的权重。周期为 <i>N</i> 时，平滑系数取 ${inline('\\alpha = \\frac{2}{N+1}', alpha)}，周期越长，曲线越平。`)}
+      <h2>公式</h2><h3>展开形式</h3>${P('把递推式一直展开，就是对全部历史价格的加权和，权重按指数衰减：')}${block('math', SUM, '$$', '$$')}
+      <h3>半衰期</h3>${P('权重降到一半所需的天数，比周期本身更直观。')}
+      <table><tr><th>周期</th><th>平滑系数</th><th>半衰期（天）</th></tr><tr><td>12</td><td>0.154</td><td>4.1</td></tr><tr><td>26</td><td>0.074</td><td>9.0</td></tr><tr><td>50</td><td>0.039</td><td>17.3</td></tr></table>
+      <h2>双均线流程</h2>${P('短周期的叫快线，长周期的叫慢线。快线上穿慢线时发出信号：')}${block('flow', FLOW, '```mermaid', '```')}
+      <h2>注意事项</h2><h3>开头的数据</h3>${P('最初几个值受起点影响很大，通常丢掉前几个周期再用。')}<h3>震荡行情</h3>${P('价格来回波动时，两条线会反复交叉，信号多而无用。')}`,
+    src: `# 指数移动平均\n\n指数移动平均（EMA）给越近的价格越高的权重。周期为 *N* 时，平滑系数取 $\\alpha = \\frac{2}{N+1}$，周期越长，曲线越平。\n\n## 公式\n\n### 展开形式\n\n把递推式一直展开，就是对全部历史价格的加权和，权重按指数衰减：\n\n$$\n${SUM}\n$$\n\n## 双均线流程\n\n\`\`\`mermaid\n${FLOW}\n\`\`\`\n`,
+  },
+  trip: {
+    name: '周末徒步.md', dirty: true,
+    html: `<h1>周末徒步</h1>${P('早上八点在地铁口集合，预计走五个小时。')}<h2>要带的东西</h2><ul contenteditable="true" spellcheck="false"><li>水和午饭</li><li>雨衣</li><li>头灯</li></ul><h2>路线</h2>${P('从东门上山，西门下山，中途有两处可以补水。')}`,
+    src: '# 周末徒步\n\n早上八点在地铁口集合，预计走五个小时。\n\n## 要带的东西\n\n- 水和午饭\n- 雨衣\n- 头灯\n\n## 路线\n\n从东门上山，西门下山，中途有两处可以补水。\n',
+  },
+  plain: { name: 'README.md', html: P('这份文档没有标题，可以看到大纲为空时的样子。'), src: '这份文档没有标题，可以看到大纲为空时的样子。\n' },
+}
+let tabs, active, closed, live = true, outline = true, folded = new Set(), serial = 0
+const tab = (doc) => ({ id: ++serial, ...doc })
+const current = () => tabs.find((t) => t.id === active)
+const say = (text) => { $('#msg').textContent = text; clearTimeout(say.t); say.t = setTimeout(() => ($('#msg').textContent = ''), 2500) }
+
+// ---- 标签 ----------------------------------------------------------------
+const CROSS = '<svg class="g" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9"/></svg>'
+function drawTabs() {
+  const same = (t) => tabs.filter((o) => o.name === t.name).length > 1 && t.dir ? `<small>${t.dir}/</small>` : ''
+  $('#tabs').innerHTML = tabs.map((t) => `<div class="tab${t.dirty ? ' dirty' : ''}" role="tab" tabindex="${t.id === active ? 0 : -1}" aria-selected="${t.id === active}" data-id="${t.id}" draggable="true" title="${t.name}${t.dirty ? '（未保存）' : ''}"><span class="name">${same(t)}${t.name}</span><button class="x" tabindex="-1" aria-label="关闭 ${t.name}" title="关闭（Ctrl+W）">${CROSS}</button></div>`).join('')
+  $('#win').classList.toggle('one', tabs.length < 2)
+  $('#native-title').textContent = `${current().dirty ? '● ' : ''}${current().name} - AeoMark`
+  $('.tab[aria-selected=true]').scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  const box = $('#tabs'); $('#more').hidden = box.scrollWidth <= box.clientWidth + 1
+}
+function show(id) {
+  if (current()) current().top = $('#scroll').scrollTop
+  active = id; folded = new Set(); drawTabs(); drawPage(); $('#scroll').scrollTop = current().top ?? 0; spy()
+}
+function add(doc = { name: '未命名', html: P('<br>'), src: '' }) { tabs.push(tab(doc)); show(tabs.at(-1).id); $('#page p')?.focus() }
+function remove(id) {
+  const at = tabs.findIndex((t) => t.id === id)
+  closed.push(...tabs.splice(at, 1))
+  if (!tabs.length) return add()
+  if (id === active) { active = null; show(tabs[Math.min(at, tabs.length - 1)].id) } else drawTabs()
+}
+function close(id) {
+  const t = tabs.find((o) => o.id === id)
+  if (!t.dirty) return remove(id)
+  if (id !== active) show(id)
+  $('#ask-text').textContent = `“${t.name}”有未保存的更改。`
+  $('#shade').hidden = false; $('#shade .primary').focus()
+  $('#shade').onclick = (e) => {
+    const a = e.target.dataset.a
+    if (!a) return
+    $('#shade').hidden = true
+    if (a !== 'cancel') { t.dirty = false; remove(id) }
+  }
+}
+const step = (by) => show(tabs[(tabs.findIndex((t) => t.id === active) + by + tabs.length) % tabs.length].id)
+$('#tabs').addEventListener('mousedown', (e) => {
+  const el = e.target.closest('.tab'); if (!el) return
+  if (e.button === 1) { e.preventDefault(); close(+el.dataset.id) }
+  else if (e.button === 0 && !e.target.closest('.x') && +el.dataset.id !== active) setTimeout(() => show(+el.dataset.id))
+})
+$('#tabs').addEventListener('click', (e) => { if (e.target.closest('.x')) close(+e.target.closest('.tab').dataset.id) })
+$('#tabs').addEventListener('wheel', (e) => { $('#tabs').scrollLeft += e.deltaY || e.deltaX }, { passive: true })
+let dragged
+$('#tabs').addEventListener('dragstart', (e) => { dragged = +e.target.closest('.tab').dataset.id })
+$('#tabs').addEventListener('dragover', (e) => { e.preventDefault(); $$('.tab').forEach((t) => t.classList.toggle('drop', t === e.target.closest('.tab'))) })
+$('#tabs').addEventListener('drop', (e) => {
+  e.preventDefault()
+  const to = +e.target.closest('.tab')?.dataset.id; if (!to || to === dragged) return drawTabs()
+  const moved = tabs.splice(tabs.findIndex((t) => t.id === dragged), 1)[0]
+  tabs.splice(tabs.findIndex((t) => t.id === to), 0, moved); drawTabs()
+})
+$('#add').onclick = () => add()
+$('#more').onclick = () => {
+  const pop = $('#all'); pop.hidden = !pop.hidden
+  pop.innerHTML = tabs.map((t) => `<button data-id="${t.id}"${t.id === active ? ' aria-current="true"' : ''}><span>${t.name}</span><kbd>${t.dirty ? '未保存' : t.dir ?? ''}</kbd></button>`).join('')
+  pop.style.left = `${Math.max(8, Math.min($('#more').offsetLeft - 130, $('#win').clientWidth - 300))}px`
+}
+$('#all').onclick = (e) => { const b = e.target.closest('button'); if (b) { $('#all').hidden = true; show(+b.dataset.id) } }
+
+// ---- 页面和大纲 ----------------------------------------------------------
+function drawPage() {
+  const t = current()
+  $('#page').innerHTML = live ? t.html : `<pre class="source" contenteditable="true" spellcheck="false">${esc(t.src)}</pre>`
+  $$('.block').forEach((b) => render(b))
+  $('#count').textContent = `${(t.src.match(/[\u4e00-\u9fff]|[A-Za-z0-9]+/g) ?? []).length} 字`
+  $('#mode').textContent = live ? '即时渲染' : '源码模式'
+  drawOutline()
+}
+const heads = () => $$('#page h1, #page h2, #page h3')
+function drawOutline() {
+  $('#outline').hidden = !outline
+  $('#outline-button').setAttribute('aria-pressed', outline)
+  const list = live ? heads().map((h) => [+h.tagName[1], h.textContent]) : [...current().src.matchAll(/^(#{1,3}) (.+)$/gm)].map((m) => [m[1].length, m[2]])
+  let hide = 9
+  $('#toc').innerHTML = list.map(([d, text], i) => {
+    if (d > hide) return ''
+    hide = folded.has(i) ? d : 9
+    const parent = list[i + 1]?.[0] > d
+    return `<div class="item${d === 1 ? ' top' : ''}" style="--d:${d}" data-i="${i}"><button class="fold" ${parent ? `aria-expanded="${!folded.has(i)}" aria-label="折叠或展开"` : 'tabindex="-1" aria-hidden="true" style="visibility:hidden"'}><svg class="g" viewBox="0 0 10 10"><path d="M3 1l4 4-4 4"/></svg></button><button class="go" title="${esc(text)}">${esc(text)}</button></div>`
+  }).join('') || '<p class="empty">还没有标题。用 Ctrl+1 到 Ctrl+6 设置标题后，会列在这里。</p>'
+  spy()
+}
+function spy() {
+  const top = $('#scroll').getBoundingClientRect().top + 90
+  let now = 0
+  heads().forEach((h, i) => { if (h.getBoundingClientRect().top <= top) now = i })
+  const items = $$('.item'); const target = items.filter((el) => +el.dataset.i <= now).at(-1)
+  items.forEach((el) => el.classList.toggle('now', live && el === target))
+}
+$('#scroll').addEventListener('scroll', spy)
+$('#toc').onclick = (e) => {
+  const i = +e.target.closest('.item')?.dataset.i; if (Number.isNaN(i)) return
+  if (e.target.closest('.fold')) { folded.has(i) ? folded.delete(i) : folded.add(i); return drawOutline() }
+  const h = heads()[i]; if (narrow()) toggleOutline()
+  if (h) $('#scroll').scrollTo({ top: h.offsetTop - 20, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+const narrow = () => $('#win').clientWidth <= 760
+const toggleOutline = () => { outline = !outline; drawOutline() }
+$('#outline-button').onclick = $('#outline-close').onclick = toggleOutline
+const toggleMode = () => { live = !live; drawPage() }
+$('#mode').onclick = toggleMode
+$('#page').addEventListener('input', () => { if (!current().dirty) { current().dirty = true; drawTabs() } })
+
+// ---- 公式和图表 ----------------------------------------------------------
+/** 只认识 A[文字]、A{文字} 和 --> 的小型画图函数，只为设计稿服务。 */
+function flowchart(source) {
+  const nodes = new Map(), edges = []
+  const NODE = /^(\w+)(?:\[([^\[\]{}]+)\]|\{([^\[\]{}]+)\})?$/
+  const read = (text, line) => {
+    const m = NODE.exec(text.trim()); if (!m) throw `第 ${line} 行有语法错误：${text.trim() || '缺少节点'}`
+    const old = nodes.get(m[1]); nodes.set(m[1], { text: m[2] ?? m[3] ?? old?.text ?? m[1], ask: m[3] ? true : old?.ask, depth: old?.depth ?? 0 }); return m[1]
+  }
+  source.split('\n').forEach((raw, i) => {
+    const line = raw.trim(); if (!line) return
+    if (i === 0) { if (!/^(flowchart|graph) (LR|TD)$/.test(line)) throw '第 1 行应为图表类型，例如 flowchart LR'; return }
+    const [from, rest] = line.split(/-->(.*)/s); const a = read(from, i + 1); if (rest === undefined) return
+    const label = /^\s*\|([^|]*)\|(.*)$/.exec(rest); edges.push([a, read(label ? label[2] : rest, i + 1), label?.[1]])
+  })
+  for (let n = 0; n < nodes.size; n++) for (const [a, b] of edges) nodes.get(b).depth = Math.min(8, Math.max(nodes.get(b).depth, nodes.get(a).depth + 1))
+  const layers = []; nodes.forEach((n) => { n.w = [...n.text].reduce((s, c) => s + (c > '\u2e80' ? 14 : 8), 0) + (n.ask ? 62 : 32); n.h = n.ask ? 74 : 40; (layers[n.depth] ??= []).push(n) })
+  const H = Math.max(...layers.map((l) => (l ?? []).length)) * 92; let x = 2
+  layers.forEach((l) => { const w = Math.max(...l.map((n) => n.w)); l.forEach((n, i) => { n.x = x + w / 2; n.y = (H / l.length) * (i + .5) }); x += w + 62 })
+  const W = x - 60
+  const shapes = [...nodes.values()].map((n) => (n.ask ? `<polygon points="${n.x - n.w / 2},${n.y} ${n.x},${n.y - n.h / 2} ${n.x + n.w / 2},${n.y} ${n.x},${n.y + n.h / 2}"/>` : `<rect x="${n.x - n.w / 2}" y="${n.y - n.h / 2}" width="${n.w}" height="${n.h}" rx="6"/>`) + `<text x="${n.x}" y="${n.y}">${esc(n.text)}</text>`)
+  const lines = edges.map(([a, b, text]) => { const p = nodes.get(a), q = nodes.get(b), x1 = p.x + p.w / 2, x2 = q.x - q.w / 2 - 7, m = (x1 + x2) / 2; return `<path d="M${x1} ${p.y}C${m} ${p.y} ${m} ${q.y} ${x2} ${q.y}" marker-end="url(#tip)"/>` + (text ? `<text class="lab" x="${m}" y="${(p.y + q.y) / 2}">${esc(text)}</text>` : '') })
+  return `<svg class="flow" viewBox="0 0 ${W} ${H}" width="${W}" role="img" aria-label="流程图"><defs><marker id="tip" viewBox="0 0 8 8" refX="1" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>${lines.join('')}${shapes.join('')}</svg>`
+}
+function formula(source) {
+  let depth = 0; for (const c of source.replace(/\\[{}]/g, '')) { if (c === '{') depth++; if (c === '}' && --depth < 0) break }
+  if (depth) throw depth > 0 ? '公式有语法错误：缺少 }' : '公式有语法错误：多了 }'
+  return sum
+}
+function render(b) {
+  try { $('.view', b).innerHTML = (b.dataset.kind === 'flow' ? flowchart : formula)($('textarea', b).value); b.classList.remove('bad') }
+  catch (problem) { b.classList.add('bad'); $('.problem', b).textContent = problem }
+}
+function edit(b) {
+  finish(); b.classList.add('editing'); const area = $('textarea', b)
+  area.focus(); area.setSelectionRange(area.value.length, area.value.length)
+}
+function editInline(el) {
+  finish(); el.dataset.math = el.innerHTML; el.classList.add('editing')
+  el.innerHTML = `<span class="d">$</span><span class="src" contenteditable="true" spellcheck="false">${esc(el.dataset.src)}</span><span class="d">$</span><span class="peek">${el.dataset.math}</span>`
+  const src = $('.src', el); src.focus(); getSelection().selectAllChildren(src); getSelection().collapseToEnd()
+}
+function finish() {
+  $$('.block.editing').forEach((b) => b.classList.remove('editing'))
+  $$('.im.editing').forEach((el) => { el.dataset.src = $('.src', el).textContent; el.innerHTML = el.dataset.math; el.classList.remove('editing') })
+}
+$('#page').addEventListener('input', (e) => { const b = e.target.closest('.block'); if (b) render(b) })
+$('#page').addEventListener('click', (e) => {
+  const b = e.target.closest('.block'), im = e.target.closest('.im')
+  if (e.target.dataset.t === 'zoom') return zoom(b)
+  if (b && !b.classList.contains('editing')) edit(b)
+  if (im && !im.classList.contains('editing')) editInline(im)
+})
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('.editing, .review')) finish()
+  if (!e.target.closest('#menu, #menu-button')) menu(false)
+  if (!e.target.closest('#all, #more')) $('#all').hidden = true
+})
+
+// ---- 放大 ----------------------------------------------------------------
+let scale = 1, dx = 0, dy = 0
+const place = () => { $('.stage svg').style.transform = `translate(${dx}px,${dy}px) scale(${scale})`; $('#zoom output').textContent = `${Math.round(scale * 100)}%` }
+function zoom(b) { finish(); $('.stage').innerHTML = $('.view', b).innerHTML; scale = 1; dx = dy = 0; $('#zoom').hidden = false; place() }
+const scaleBy = (f) => { scale = Math.min(5, Math.max(.3, scale * f)); place() }
+$('#zoom .bar').onclick = (e) => { const z = e.target.dataset.z; if (z === 'x') $('#zoom').hidden = true; else if (z === '0') { scale = 1; dx = dy = 0; place() } else if (z) scaleBy(+z) }
+$('.stage').addEventListener('wheel', (e) => { e.preventDefault(); scaleBy(e.deltaY < 0 ? 1.12 : 1 / 1.12) }, { passive: false })
+$('.stage').addEventListener('pointerdown', (e) => e.currentTarget.setPointerCapture(e.pointerId))
+$('.stage').addEventListener('pointermove', (e) => { if (e.buttons) { dx += e.movementX; dy += e.movementY; place() } })
+
+// ---- 菜单 ----------------------------------------------------------------
+const N = true
+const MENU = [
+  [
+    [['新建', 'Ctrl+N', () => add()], ['打开…', 'Ctrl+O'], ['保存', 'Ctrl+S', save], ['另存为…', 'Ctrl+Shift+S'], ['关闭标签', 'Ctrl+W', () => close(active), N], ['恢复关闭的标签', 'Ctrl+Shift+T', reopen, N]],
+    [['撤销', 'Ctrl+Z'], ['重做', 'Ctrl+Y'], ['查找和替换', 'Ctrl+F']],
+    [['大纲', 'Ctrl+Shift+1', toggleOutline, N], ['源码模式', 'Ctrl+/', toggleMode]],
+  ],
+  [
+    [['粗体', 'Ctrl+B'], ['斜体', 'Ctrl+I'], ['链接', 'Ctrl+K'], ['二级标题', 'Ctrl+2'], ['正文', 'Ctrl+0']],
+    [['无序列表', 'Ctrl+Shift+]'], ['有序列表', 'Ctrl+Shift+['], ['任务列表', 'Ctrl+Shift+X'], ['引用', 'Ctrl+Shift+Q']],
+    [['表格', 'Ctrl+T'], ['代码块', 'Ctrl+Shift+K'], ['公式', 'Ctrl+Shift+M', null, N], ['Mermaid 图表', '', null, N]],
+  ],
+]
+function save() { current().dirty = false; drawTabs(); say('已保存') }
+function reopen() { const t = closed.pop(); if (!t) return say('没有刚关闭的标签'); tabs.push(t); show(t.id) }
+const RUN = []
+$('#menu').innerHTML = MENU.map((col) => `<div>${col.map((g) => g.map(([label, keys, run, isNew]) => `<button role="menuitem" data-run="${RUN.push(run ?? (() => say(`设计稿里没有实现“${label}”`))) - 1}"><span class="${isNew ? 'new' : ''}">${label}</span><kbd>${keys}</kbd></button>`).join('')).join('<hr>')}</div>`).join('')
+function menu(open) { $('#menu').hidden = !open; $('#menu-button').setAttribute('aria-expanded', open) }
+$('#menu-button').onclick = () => menu($('#menu').hidden)
+$('#menu').onclick = (e) => { const b = e.target.closest('button'); if (b) { menu(false); RUN[b.dataset.run]() } }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('#zoom').hidden = true; $('#shade').hidden = true; $('#all').hidden = true; menu(false); finish(); return }
+  if (!e.ctrlKey) return
+  const run = { s: save, '/': toggleMode, Tab: () => step(e.shiftKey ? -1 : 1) }[e.key] ?? (e.shiftKey && e.code === 'Digit1' ? toggleOutline : null)
+  if (run) { e.preventDefault(); run() }
+})
+
+// ---- 设计稿控制 ----------------------------------------------------------
+$$('.controls').forEach((c) => (c.innerHTML = '<i><svg class="g" viewBox="0 0 10 10"><path d="M0 5h10"/></svg></i><i><svg class="g" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></i><i><svg class="g" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></i>'))
+function press(name, value) { $$(`[data-${name}]`).forEach((b) => b.setAttribute('aria-pressed', b.getAttribute(`data-${name}`) === value)) }
+function setPlace(v) { $('#win').classList.toggle('below', v === 'below'); press('place', v); drawTabs() }
+function setTheme(v) { document.documentElement.dataset.theme = v; press('theme-set', v) }
+function reset() {
+  menu(false); $('#all').hidden = true
+  live = true; outline = !narrow(); closed = []; active = null; $('#zoom').hidden = $('#shade').hidden = true
+  tabs = [tab(DOCS.ema), tab(DOCS.trip), tab(DOCS.plain)]; show(tabs[0].id)
+}
+const SHOW = {
+  reset() {},
+  inline() { editInline($('.im')) },
+  math() { jump('math', edit) },
+  flow() { jump('flow', edit) },
+  bad() { jump('flow', (b) => { edit(b); const a = $('textarea', b); a.value = a.value.replace('{快线上穿慢线}', '{快线上穿慢线'); render(b) }) },
+  zoom() { jump('flow', zoom) },
+  many() {
+    const names = [['README.md', 'docs'], ['读书笔记.md'], ['本周计划.md'], ['Linux 常用命令.md'], ['采购清单.md'], ['一份名字特别长的会议记录和后续安排.md'], ['旅行.md'], ['草稿.md']]
+    tabs[2].dir = 'aeomark'
+    for (const [name, dir] of names) tabs.push(tab({ ...DOCS.trip, dirty: name === '草稿.md', name, dir }))
+    drawTabs()
+  },
+}
+function jump(kind, then) { const b = $(`[data-kind=${kind}]`); $('#scroll').scrollTop = b.offsetTop - 150; then(b) }
+document.querySelector('.review').addEventListener('click', (e) => {
+  const d = e.target.dataset
+  if (d.place) setPlace(d.place)
+  if (d.themeSet) setTheme(d.themeSet)
+  if (d.show) { reset(); SHOW[d.show]() }
+})
+new ResizeObserver(() => drawTabs()).observe($('#win'))
+reset(); setPlace('title'); setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+</script>
+</body>
+</html>

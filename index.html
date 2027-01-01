@@ -7,17 +7,37 @@
     <title>AeoMark</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/math.css" />
   </head>
   <body>
-    <main id="editor"></main>
+    <header id="titlebar" data-tauri-drag-region>
+      <div id="tabs" role="tablist" aria-label="打开的文档" data-tauri-drag-region></div>
+      <button id="new-tab" class="icon" type="button" title="新建（Ctrl+N）" aria-label="新建"></button>
+      <button id="all-tabs-button" class="icon" type="button" title="全部标签" aria-label="全部标签" aria-expanded="false" aria-controls="all-tabs" hidden></button>
+      <div class="grow" data-tauri-drag-region></div>
+      <div id="window-buttons" hidden>
+        <button id="minimize" type="button" tabindex="-1" aria-label="最小化"></button>
+        <button id="maximize" type="button" tabindex="-1" aria-label="最大化"></button>
+        <button id="close" type="button" tabindex="-1" aria-label="关闭"></button>
+      </div>
+    </header>
+    <div id="body">
+      <aside id="outline" aria-label="大纲" hidden>
+        <header>大纲 <button id="outline-close" class="icon" type="button" title="关闭大纲（Ctrl+Shift+1）" aria-label="关闭大纲"></button></header>
+        <nav id="outline-items"></nav>
+      </aside>
+      <main id="editor"></main>
+    </div>
     <footer id="status">
       <button id="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">菜单</button>
+      <button id="outline-button" type="button" aria-pressed="false" title="显示或隐藏大纲（Ctrl+Shift+1）">大纲</button>
       <span id="message" role="status"></span>
       <span id="count"></span>
       <span id="format"></span>
       <button id="mode" type="button" title="切换源码模式（Ctrl+/）"></button>
     </footer>
-    <div id="menu" role="menu" aria-labelledby="menu-button" hidden></div>
+    <div id="all-tabs" class="popup" hidden></div>
+    <div id="menu" class="popup" role="menu" aria-labelledby="menu-button" hidden></div>
     <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-text">
       <h2 id="dialog-title"></h2>
       <p id="dialog-text"></p>

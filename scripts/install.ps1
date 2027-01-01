@@ -31,7 +31,9 @@ if ($result.ExitCode -ne 0) { throw "The installer failed with code $($result.Ex
 $link = Join-Path $env:TEMP 'aeomark-open.lnk'
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $shortcut.TargetPath = $installed
-if ($Open) { $shortcut.Arguments = '"' + $Open + '"' }
+# Brings back the files of all tabs.
+$shortcut.Arguments = '--reopen'
+if ($Open) { $shortcut.Arguments += ' "' + $Open + '"' }
 $shortcut.Save()
 explorer.exe $link
 Start-Sleep -Seconds 4

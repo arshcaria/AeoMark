@@ -43,23 +43,37 @@ export interface MenuItem {
   run: () => void
 }
 
-export function setupMenu(groups: MenuItem[][], onClose: () => void) {
+/** A small line drawing in a 10 by 10 box. */
+export function icon(path: string): SVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 10 10')
+  svg.setAttribute('class', 'icon-shape')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path')).setAttribute('d', path)
+  return svg
+}
+
+/** The menu has columns, which consist of groups. */
+export function setupMenu(columns: MenuItem[][][], onClose: () => void) {
   const button = $<HTMLButtonElement>('menu-button')
   const menu = $('menu')
-  groups.forEach((group, i) => {
-    if (i) menu.appendChild(document.createElement('hr'))
-    for (const item of group) {
-      const el = menu.appendChild(document.createElement('button'))
-      el.type = 'button'
-      el.setAttribute('role', 'menuitem')
-      el.append(Object.assign(document.createElement('span'), { textContent: item.label }))
-      if (item.keys) el.append(Object.assign(document.createElement('kbd'), { textContent: item.keys }))
-      el.addEventListener('click', () => {
-        close()
-        item.run()
-      })
-    }
-  })
+  for (const groups of columns) {
+    const column = menu.appendChild(document.createElement('div'))
+    groups.forEach((group, i) => {
+      if (i) column.appendChild(document.createElement('hr'))
+      for (const item of group) {
+        const el = column.appendChild(document.createElement('button'))
+        el.type = 'button'
+        el.setAttribute('role', 'menuitem')
+        el.append(Object.assign(document.createElement('span'), { textContent: item.label }))
+        if (item.keys) el.append(Object.assign(document.createElement('kbd'), { textContent: item.keys }))
+        el.addEventListener('click', () => {
+          close()
+          item.run()
+        })
+      }
+    })
+  }
   const items = [...menu.querySelectorAll('button')]
   const toggle = (open: boolean) => {
     menu.hidden = !open
