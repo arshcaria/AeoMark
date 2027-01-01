@@ -40,6 +40,21 @@ pub fn fingerprint_of(path: &Path) -> Option<String> {
     fs::read(path).ok().map(|b| fingerprint(&b))
 }
 
+/// Cheap to get, and different after every change. Empty when the file is gone,
+/// `None` when that cannot be told, as on a drive that is not connected.
+pub fn stamp_of(path: &Path) -> Option<String> {
+    match fs::metadata(path) {
+        Ok(data) => {
+            let time = data.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            Some(format!("{}-{}", time.as_nanos(), data.len()))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            path.ancestors().last()?.try_exists().ok()?.then(String::new)
+        }
+        Err(_) => None,
+    }
+}
+
 fn decode(bytes: &[u8]) -> Option<(String, &'static str)> {
     if let Some(rest) = bytes.strip_prefix(BOM_UTF8) {
         return String::from_utf8(rest.to_vec()).ok().map(|t| (t, "UTF-8 BOM"));
@@ -268,6 +283,22 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"two");
         write(&path, "mine", "UTF-8", None).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn stamps_tell_changed_and_gone_files() {
+        let (_dir, path) = file(b"one");
+        let before = stamp_of(&path).unwrap();
+        assert_eq!(stamp_of(&path).unwrap(), before);
+        fs::write(&path, "three").unwrap();
+        let after = stamp_of(&path).unwrap();
+        assert!(!after.is_empty() && after != before);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(stamp_of(&path), Some(String::new()));
+        #[cfg(windows)]
+        if let Some(drive) = ('D'..='Z').map(|c| format!("{c}:\\")).find(|d| !Path::new(d).exists()) {
+            assert_eq!(stamp_of(&Path::new(&drive).join("a.md")), None);
+        }
     }
 
     #[test]

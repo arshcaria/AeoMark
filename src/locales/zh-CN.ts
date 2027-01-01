@@ -10,6 +10,7 @@ export const messages = {
   'tabs.close': '关闭（Ctrl+W）',
   'tabs.closeNamed': '关闭 {name}',
   'tabs.unsaved': '未保存',
+  'tabs.titleGone': '{name}（文件已被删除或移走）',
   'tabs.titleUnsaved': '{name}（未保存）',
   'tabs.closeThis': '关闭',
   'tabs.closeOthers': '关闭其他标签',
@@ -85,6 +86,8 @@ export const messages = {
 
   'message.saved': '已保存',
   'message.reloaded': '已载入磁盘上的新内容',
+  'message.changedOnDisk': '文件已被其他程序修改，保存时会询问怎么处理',
+  'message.gone': '文件已被删除或移走，保存会在原位置重新创建',
   'message.nothingClosed': '没有刚关闭的标签',
   'message.pathCopied': '已复制文件路径',
   'message.missing': '上次的文档有 {count} 个打不开，已跳过',

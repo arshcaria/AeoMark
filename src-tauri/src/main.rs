@@ -36,6 +36,12 @@ fn disk_fingerprint(path: PathBuf) -> Option<String> {
     document::fingerprint_of(&path)
 }
 
+/// See `document::stamp_of`.
+#[tauri::command(async)]
+fn disk_stamp(path: PathBuf) -> Option<String> {
+    document::stamp_of(&path)
+}
+
 /// Files passed on the command line (double-click / "Open with") that the page
 /// has not opened yet.
 #[derive(Default)]
@@ -153,6 +159,7 @@ fn main() {
             read_document,
             write_document,
             disk_fingerprint,
+            disk_stamp,
             take_files,
             reopen_requested,
             pick_open,

@@ -2,7 +2,7 @@ import { redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import { type EditorState, type StateCommand, type StateEffect, Text } from '@codemirror/state'
 import { EditorView, runScopeHandlers, type ViewUpdate } from '@codemirror/view'
-import { createState, setContext, setLivePreview, updatePreferences } from './editor'
+import { createState, replaceText, setContext, setLivePreview, updatePreferences } from './editor'
 import {
   insertCodeBlock,
   insertDiagram,
@@ -56,6 +56,12 @@ interface Tab {
   width: number | undefined
   /** Saving automatically failed. Left to the user from then on. */
   stuck: boolean
+  /** The file was deleted or moved. */
+  gone: boolean
+  /** What `platform.diskStamp` gave when the file was last compared with the text. */
+  stamp: string | null
+  /** The same for a change that has to wait because of unsaved changes. */
+  noticed: string | null
   /** Names the copy of its unsaved changes, see `backUp`. */
   backup: string
   /** Which `preferences` its state was made with. */
@@ -96,7 +102,8 @@ function setText(tab: Tab, text: string, file: OpenFile) {
   tab.live = live
   tab.scroll = null
   tab.place = null
-  tab.stuck = false
+  tab.stuck = tab.gone = false
+  tab.stamp = tab.noticed = null
   tab.preferences = preferences
   tab.state = createState(text, {
     context: editorContext(file),
@@ -262,7 +269,7 @@ const lastSession = readStore<Session>(SESSION, { tabs: [], active: null })
 let pending: Entry[] = []
 
 function drawTabs() {
-  drawStrip(tabs.map((tab) => ({ id: tab.id, name: nameOf(tab), path: tab.file.path, dirty: tab.dirty })), active.id)
+  drawStrip(tabs.map((tab) => ({ id: tab.id, name: nameOf(tab), path: tab.file.path, dirty: tab.dirty, gone: tab.gone })), active.id)
   saveSession()
   backUpSoon()
 }
@@ -407,7 +414,7 @@ function updateCount() {
 
 /** File operations run one after the other, never on top of each other. */
 let busy = false
-function exclusive(task: () => Promise<unknown>) {
+function exclusive(task: () => Promise<unknown>, focus = true) {
   return async () => {
     if (busy) return
     busy = true
@@ -418,7 +425,7 @@ function exclusive(task: () => Promise<unknown>) {
       await tell(t('app.error'), errorText(error))
     } finally {
       busy = false
-      if (!document.querySelector('dialog[open]')) view.focus()
+      if (focus && !document.querySelector('dialog[open]')) view.focus()
       if (filesWaiting) void openWaiting()
     }
   }
@@ -467,7 +474,7 @@ async function save(as = false, tab = active): Promise<boolean> {
   tab.file = { ...file, path, fingerprint: result }
   tab.savedDoc = state.doc
   tab.dirty = !stateOf(tab).doc.eq(state.doc)
-  tab.stuck = false
+  tab.stuck = tab.gone = false
   if (moved) {
     addRecent(path)
     storeWidth(path, tab.width)
@@ -629,19 +636,84 @@ async function refreshFromDisk() {
       return
     }
   }
+  await reload(tab, path)
+}
+const checkDisk = exclusive(refreshFromDisk)
+
+/** Takes over what is on disk, as an edit that can be undone. */
+async function reload(tab: Tab, path: string) {
   const before = stateOf(tab).doc
   const { text, ...file } = await platform.readDocument(path)
   // Typed in the meantime: leave it, saving will ask.
   if (tab !== active || !view.state.doc.eq(before)) return
-  const { head } = view.state.selection.main
-  const { scrollTop } = view.scrollDOM
-  setText(tab, text, file)
-  display(tab)
-  view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } })
-  view.scrollDOM.scrollTop = scrollTop
+  const change = replaceText(view.state, text)
+  // First, so that the new text does not count as unsaved.
+  tab.file = file
+  tab.savedDoc = change.newDoc
+  tab.stuck = false
+  // At the very top, what was added above should be seen.
+  const place = view.scrollDOM.scrollTop > 0 ? view.scrollSnapshot().map(change.changes) : undefined
+  view.dispatch(change)
+  if (place) view.dispatch({ effects: place })
+  updateDirty(tab)
+  setGone(tab, false)
+  updateStatus()
   flash(t('message.reloaded'))
 }
-const checkDisk = exclusive(refreshFromDisk)
+
+function setGone(tab: Tab, gone: boolean) {
+  if (gone === tab.gone) return
+  tab.gone = gone
+  // Saving automatically would bring back what was deleted on purpose.
+  tab.stuck = gone
+  if (gone) flash(t('message.gone'), 8000)
+  else autosaveSoon()
+  drawTabs()
+}
+
+let watching = false
+/** What the last look at the disk found. */
+let seen = ''
+/**
+ * Follows changes of the file that is shown, also while another window is in
+ * front. Never asks anything: that waits until the user comes back or saves.
+ */
+async function watchDisk() {
+  const tab = active
+  const { file } = tab
+  const { path } = file
+  const interrupted = () => busy || autosaving || view.composing || tab !== active || tab.file !== file
+  if (watching || !path || !file.fingerprint || document.hidden || interrupted()) return
+  watching = true
+  try {
+    const stamp = await platform.diskStamp(path)
+    // Other programs may still be writing, or replace the file by deleting it first.
+    const settled = seen === `${stamp} ${path}`
+    seen = `${stamp} ${path}`
+    if (!settled || stamp === null || stamp === tab.stamp || interrupted()) return
+    if (!stamp) {
+      tab.stamp = stamp
+      return setGone(tab, true)
+    }
+    if (tab.dirty && stamp === tab.noticed) return
+    const now = await platform.diskFingerprint(path)
+    if (now === null || interrupted()) return
+    setGone(tab, false)
+    if (now !== file.fingerprint) {
+      if (tab.dirty) {
+        tab.noticed = stamp
+        if (document.hasFocus()) flash(t('message.changedOnDisk'), 8000)
+        return
+      }
+      await exclusive(() => reload(tab, path), false)()
+    }
+    tab.stamp = stamp
+  } catch (error) {
+    console.error(error)
+  } finally {
+    watching = false
+  }
+}
 
 /** Backups that can be read. Broken ones are left alone. */
 async function storedBackups(): Promise<Map<string, Backup>> {
@@ -682,6 +754,7 @@ function tabFor(entry: Entry, backup: Backup | undefined, opened: platform.Opene
     tab.dirty = !opened || !tab.state.doc.eq(tab.savedDoc)
     // Saved after all. Otherwise the old fingerprint tells whether the file was changed since.
     if (!tab.dirty) tab.file = { path: file.path, encoding: opened!.encoding, fingerprint: opened!.fingerprint }
+    tab.gone = tab.stuck = !opened && !!file.path
     backups.set(tab.backup, { doc: tab.state.doc, file: tab.file })
   } else if (opened) {
     const { text, ...file } = opened
@@ -970,6 +1043,7 @@ if (platform.isDesktop) {
     })(),
   )
   window.addEventListener('focus', () => void checkDisk())
+  platform.onDiskTick(() => void watchDisk())
   window.addEventListener('blur', () => {
     saveSession(true)
     autosaveSoon(0)

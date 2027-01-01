@@ -29,9 +29,15 @@ const restore = StateEffect.define<{ pos: number; ending: LineEnding }>({
   map: ({ pos, ending }, changes) => ({ pos: changes.mapPos(pos, 1), ending }),
 })
 
+/** The line endings of a text that replaces the document. */
+const replaceEndings = StateEffect.define<Endings>({
+  map: ({ main, others }, changes) => ({ main, others: others.map(changes) }),
+})
+
 const endingsField = StateField.define<Endings>({
   create: () => ({ main: '\n', others: RangeSet.empty }),
   update(value, tr) {
+    for (const e of tr.effects) if (e.is(replaceEndings)) return e.value
     let { others } = value
     if (tr.docChanged) others = others.map(tr.changes)
     const add = tr.effects.filter((e) => e.is(restore)).map((e) => e.value as { pos: number; ending: LineEnding })
@@ -48,7 +54,9 @@ const endingsField = StateField.define<Endings>({
 /** Undoing a deletion also brings back the original line endings. */
 const undoSupport = invertedEffects.of((tr) => {
   const lost: StateEffect<unknown>[] = []
-  const { others } = tr.startState.field(endingsField)
+  const before = tr.startState.field(endingsField)
+  if (tr.effects.some((e) => e.is(replaceEndings))) return [replaceEndings.of(before)]
+  const { others } = before
   if (!tr.docChanged || others.size === 0) return lost
   tr.changes.iterChangedRanges((from, to) => {
     others.between(from, to, (pos, end, value) => {
@@ -58,7 +66,7 @@ const undoSupport = invertedEffects.of((tr) => {
   return lost
 })
 
-export function lineEndings(text: string, fallback: LineEnding = '\n'): Extension {
+function endingsOf(text: string, fallback: LineEnding): Endings {
   const found: { pos: number; ending: LineEnding }[] = []
   const count = { '\n': 0, '\r\n': 0, '\r': 0 }
   let shrunk = 0
@@ -75,8 +83,17 @@ export function lineEndings(text: string, fallback: LineEnding = '\n'): Extensio
   const others = RangeSet.of(
     found.filter((f) => f.ending !== main).map((f) => new EndingValue(f.ending).range(f.pos, f.pos + 1)),
   )
-  return [endingsField.init(() => ({ main, others })), undoSupport]
+  return { main, others }
 }
+
+export const lineEndings = (text: string, fallback: LineEnding = '\n'): Extension => [
+  endingsField.init(() => endingsOf(text, fallback)),
+  undoSupport,
+]
+
+/** Goes with the changes that turn the document into `text`. */
+export const newEndings = (state: EditorState, text: string) =>
+  replaceEndings.of(endingsOf(text, state.field(endingsField).main))
 
 export const mainLineEnding = (state: EditorState) => state.field(endingsField).main
 

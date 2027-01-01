@@ -21,6 +21,7 @@ AeoMark currently supports Windows only, and is developed and used on Windows 11
 - The menu at the top left (or a single press of Alt) has the file commands, recent files and settings (Ctrl+,). The interface is available in Simplified Chinese and US English.
 - Each document remembers its own width. Drag the lines beside the text (double-click for the default), or click "chars per line" in the status bar. The width is counted in characters per line, so it stays the same when you change the font size. It is stored in AeoMark, not in the file, so a renamed or moved file goes back to the default width.
 - On startup, AeoMark restores the last documents, the current tab and the reading position. It also does so when you start it by double-clicking a file, and then shows that file.
+- When another program changes the current file, the new content is loaded within about a second. The cursor and the reading position stay, and you can undo it. If you have unsaved changes, nothing is loaded, and AeoMark asks when you come back to the window or save. When the file is deleted or moved, the tab name is struck through.
 - You can quit without saving. Unsaved changes, including new documents that were never saved, come back the next time. AeoMark keeps them in its own data folder (`%LOCALAPPDATA%\dev.aeomark.editor\backup`) about a second after you type, so they also survive a crash; your files only change when you save. Undo history is not kept. To be asked before quitting instead, turn this off in the settings. Closing a single tab always asks.
 
 ## Development

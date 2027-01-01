@@ -134,6 +134,10 @@ button {
   white-space: nowrap;
 }
 
+.tab.gone .name {
+  text-decoration: line-through;
+}
+
 .tab .name small {
   font-size: inherit;
   color: var(--muted);

@@ -11,6 +11,9 @@ const backups = new Map<string, string>()
 let backupFails = false
 let quit: () => void
 let quits = 0
+let tick: () => void
+/** The drive is not connected. */
+let offline = false
 
 vi.mock('../src/platform', () => ({
   isDesktop: true,
@@ -22,6 +25,8 @@ vi.mock('../src/platform', () => ({
     return { path, text, encoding: 'UTF-8', fingerprint: text }
   },
   diskFingerprint: async (path: string) => disk.get(path) ?? null,
+  diskStamp: async (path: string) => (offline ? null : (disk.get(path)?.replace(/^/, '#') ?? '')),
+  onDiskTick: (handler: () => void) => (tick = handler),
   writeDocument: async (path: string, text: string, _encoding: string, expected: string | null) => {
     if (expected !== null && disk.has(path) && disk.get(path) !== expected) throw { kind: 'conflict' }
     disk.set(path, text)
@@ -100,7 +105,7 @@ beforeEach(() => {
   localStorage.clear()
   writes.length = 0
   backups.clear()
-  backupFails = false
+  backupFails = offline = false
   quits = 0
   disk.clear()
   for (const name of ['a', 'b', 'c', 'd']) disk.set(`D:\\${name}.md`, `text ${name}`)
@@ -522,5 +527,115 @@ describe('unsaved changes', () => {
     await settle()
     expect(names()).toEqual(['未命名'])
     expect(backups.has('broken')).toBe(true)
+  })
+})
+
+describe('a file that other programs change', () => {
+  const type = (text: string) => view.dispatch({ changes: { from: 0, insert: text }, userEvent: 'input.type' })
+  const text = () => view.state.doc.toString()
+  const history = async (key: 'z' | 'y') => {
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }))
+    await settle()
+  }
+  const look = async () => {
+    tick()
+    await settle()
+  }
+  const change = async (content: string | null) => {
+    if (content === null) disk.delete('D:\\a.md')
+    else disk.set('D:\\a.md', content)
+    await look()
+    await look()
+  }
+  const marked = (name: string) => document.querySelectorAll(`.tab.${name}`).length
+  const message = () => $('#message').textContent
+
+  it('is loaded once it stays the same, without moving the cursor or taking the focus', async () => {
+    disk.set('D:\\a.md', 'one\n\ntwo\n\nthree')
+    await start('D:\\a.md')
+    view.dispatch({ selection: { anchor: text().indexOf('three') + 2 } })
+    const input = document.body.appendChild(document.createElement('input'))
+    input.focus()
+    disk.set('D:\\a.md', 'zero\n\none')
+    await look()
+    expect(text()).toBe('one\n\ntwo\n\nthree')
+    await change('zero\n\none\n\n2\n\nthree\n\nfour')
+    expect(text()).toBe('zero\n\none\n\n2\n\nthree\n\nfour')
+    expect(view.state.selection.main.head).toBe(text().indexOf('three') + 2)
+    expect(document.activeElement).toBe(input)
+    expect(marked('dirty')).toBe(0)
+  })
+
+  it('can be undone, with its line endings', async () => {
+    disk.set('D:\\a.md', 'one\r\ntwo\nthree\r\n')
+    await start('D:\\a.md')
+    type('x')
+    await press('s')
+    await change('new\nlines\n')
+    expect(text()).toBe('new\nlines\n')
+    await history('z')
+    expect(text()).toBe('xone\ntwo\nthree\n')
+    expect(marked('dirty')).toBe(1)
+    await press('s')
+    expect(disk.get('D:\\a.md')).toBe('xone\r\ntwo\nthree\r\n')
+    await history('z')
+    expect(text()).toBe('one\ntwo\nthree\n')
+    await history('y')
+    await history('y')
+    await press('s')
+    expect(disk.get('D:\\a.md')).toBe('new\nlines\n')
+  })
+
+  it('does not replace unsaved changes, and is loaded when they are undone', async () => {
+    await start('D:\\a.md')
+    type('x')
+    await change('theirs')
+    expect(text()).toBe('xtext a')
+    expect($('dialog').hasAttribute('open')).toBe(false)
+    await history('z')
+    await look()
+    expect(text()).toBe('theirs')
+  })
+
+  it('saving our own changes is not one of them', async () => {
+    await start('D:\\a.md')
+    type('x')
+    await press('s')
+    await look()
+    await look()
+    expect(message()).toBe('已保存')
+    await history('z')
+    expect(text()).toBe('text a')
+  })
+
+  it('is marked while it is gone', async () => {
+    await start('D:\\a.md')
+    offline = true
+    await look()
+    await look()
+    expect(marked('gone')).toBe(0)
+    offline = false
+    await change(null)
+    expect(marked('gone')).toBe(1)
+    expect(text()).toBe('text a')
+    await change('back')
+    expect(marked('gone')).toBe(0)
+    expect(text()).toBe('back')
+    await change(null)
+    await press('s')
+    expect(marked('gone')).toBe(0)
+    expect(disk.get('D:\\a.md')).toBe('back')
+  })
+
+  it('is not created again by saving automatically', async () => {
+    localStorage.setItem('settings', '{"autosave":true}')
+    await start('D:\\a.md')
+    await change(null)
+    type('x')
+    await settle(1100)
+    expect(disk.has('D:\\a.md')).toBe(false)
+    await change('text a')
+    await settle(1100)
+    expect(disk.get('D:\\a.md')).toBe('xtext a')
   })
 })

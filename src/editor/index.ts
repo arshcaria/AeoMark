@@ -1,9 +1,10 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
+import { diff } from '@codemirror/merge'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, Transaction } from '@codemirror/state'
 import { dropCursor, EditorView, keymap, placeholder } from '@codemirror/view'
 import { classHighlighter } from '@lezer/highlight'
 import { searchPhrases, t } from '../i18n'
@@ -11,7 +12,7 @@ import { settings } from '../settings'
 import { blocks } from './blocks'
 import { markdownKeys } from './commands'
 import { type EditorContext, editorContext } from './context'
-import { type LineEnding, lineEndings } from './lineEndings'
+import { type LineEnding, lineEndings, newEndings } from './lineEndings'
 import { livePreview } from './livePreview'
 import { blockMath, inlineMath } from './math'
 import { nativeInput } from './nativeInput'
@@ -70,6 +71,27 @@ export function createState(text: string, options: EditorOptions): EditorState {
   // Start in front of the text rather than in front of a hidden "# ".
   const start = linePrefix(state, state.doc.line(1)).to
   return start ? state.update({ selection: { anchor: start } }).state : state
+}
+
+/**
+ * Turns the document into another version of it, as one edit that can be undone.
+ * Only what differs is replaced, so the cursor and the view stay where they are.
+ */
+export function replaceText(state: EditorState, text: string): Transaction {
+  const before = state.doc.toString()
+  const after = text.replace(/\r\n?/g, '\n')
+  const changes = diff(before, after, { scanLimit: 500, timeout: 100 }).map(({ fromA, toA, fromB, toB }) => ({
+    from: fromA,
+    to: toA,
+    insert: after.slice(fromB, toB),
+  }))
+  return state.update({
+    changes,
+    effects: newEndings(state, text),
+    annotations: changes.length ? isolateHistory.of('full') : Transaction.addToHistory.of(false),
+    // The text is taken as it is, whatever the rules for typing are.
+    filter: false,
+  })
 }
 
 export const setContext = (view: EditorView, context: EditorContext) =>

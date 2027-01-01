@@ -1,6 +1,6 @@
 [package]
 name = "aeomark"
-version = "0.4.1"
+version = "0.5.0"
 description = "AeoMark - a minimal live-preview Markdown editor"
 license = "MIT"
 repository = "https://github.com/arshcaria/AeoMark"

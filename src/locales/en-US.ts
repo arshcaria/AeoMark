@@ -12,6 +12,7 @@ export const messages: Messages = {
   'tabs.close': 'Close (Ctrl+W)',
   'tabs.closeNamed': 'Close {name}',
   'tabs.unsaved': 'Unsaved',
+  'tabs.titleGone': '{name} (deleted or moved)',
   'tabs.titleUnsaved': '{name} (unsaved)',
   'tabs.closeThis': 'Close',
   'tabs.closeOthers': 'Close others',
@@ -87,6 +88,8 @@ export const messages: Messages = {
 
   'message.saved': 'Saved',
   'message.reloaded': 'Loaded the new content from disk',
+  'message.changedOnDisk': 'Another program changed the file. Saving will ask what to do.',
+  'message.gone': 'The file was deleted or moved. Saving creates it again in the same place.',
   'message.nothingClosed': 'No recently closed tab',
   'message.pathCopied': 'Path copied',
   'message.missing': 'Skipped earlier documents that cannot be opened: {count}',

@@ -22,6 +22,10 @@ export const takeFiles = () => invoke<string[]>('take_files')
 export const reopenRequested = () => invoke<boolean>('reopen_requested')
 export const readDocument = (path: string) => invoke<OpenedFile>('read_document', { path })
 export const diskFingerprint = (path: string) => invoke<string | null>('disk_fingerprint', { path })
+/** Cheap, and different after every change. Empty when the file is gone, null when that is unknown. */
+export const diskStamp = (path: string) => invoke<string | null>('disk_stamp', { path })
+/** Calls again and again, to look for changes of the file that is shown. */
+export const onDiskTick = (handler: () => void) => void setInterval(handler, 500)
 export const pickOpen = () => invoke<string | null>('pick_open', { allFiles: t('file.allFiles') })
 export const pickSave = (suggested: string) => invoke<string | null>('pick_save', { suggested, allFiles: t('file.allFiles') })
 /** Shows a file in the file manager. */

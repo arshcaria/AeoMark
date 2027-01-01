@@ -7,6 +7,8 @@ export interface TabInfo {
   name: string
   path: string | null
   dirty: boolean
+  /** The file was deleted or moved. */
+  gone: boolean
 }
 
 export interface TabActions {
@@ -40,11 +42,12 @@ export function setupTabs(actions: TabActions) {
         const el = document.createElement('div')
         el.className = 'tab'
         el.classList.toggle('dirty', tab.dirty)
+        el.classList.toggle('gone', tab.gone)
         el.dataset.id = String(tab.id)
         el.setAttribute('role', 'tab')
         el.setAttribute('aria-selected', String(tab.id === activeId))
         el.tabIndex = tab.id === activeId ? 0 : -1
-        const full = tab.path ?? tab.name
+        const full = tab.gone ? t('tabs.titleGone', { name: tab.path! }) : (tab.path ?? tab.name)
         el.title = tab.dirty ? t('tabs.titleUnsaved', { name: full }) : full
         const name = el.appendChild(document.createElement('span'))
         name.className = 'name'
